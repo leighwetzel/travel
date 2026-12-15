@@ -1,0 +1,49 @@
+name: Deploy the API (Cloudflare Worker)
+
+# Runs when worker/ changes on main, or by hand (Actions > Deploy the API > Run workflow).
+# First run also creates the D1 database "travel" and the R2 bucket "travel-photos" if they don't exist.
+# Needs Actions secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, OWNER_KEY (README, Setup).
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/deploy-worker.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      OWNER_KEY: ${{ secrets.OWNER_KEY }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check secrets
+        run: |
+          for s in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID OWNER_KEY; do
+            [ -n "${!s}" ] || { echo "Missing the $s secret: Settings > Secrets and variables > Actions."; exit 1; }
+          done
+      - run: npm ci
+      - name: Find or create the database and photo bucket
+        run: |
+          ID=$(npx wrangler d1 list --json | jq -r '.[] | select(.name=="travel") | (.uuid // .id)')
+          if [ -z "$ID" ]; then
+            npx wrangler d1 create travel
+            ID=$(npx wrangler d1 list --json | jq -r '.[] | select(.name=="travel") | (.uuid // .id)')
+          fi
+          [ -n "$ID" ] || { echo "Could not find or create the D1 database 'travel'."; exit 1; }
+          sed -i "s/database_id = \"DATABASE_ID\"/database_id = \"$ID\"/" wrangler.toml
+          npx wrangler r2 bucket list | grep -q 'travel-photos' || npx wrangler r2 bucket create travel-photos
+      - name: Apply database migrations
+        run: npx wrangler d1 migrations apply travel --remote
+      - name: Deploy
+        run: npx wrangler deploy
+      - name: Set the owner key fingerprint
+        run: printf '%s' "$OWNER_KEY" | sha256sum | cut -d' ' -f1 | npx wrangler secret put OWNER_KEY_SHA256

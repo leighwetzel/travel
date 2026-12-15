@@ -1,0 +1,23 @@
+# travel-api: Cloudflare Worker behind travel.xoleigh.com.
+# Deployed by .github/workflows/deploy-worker.yml. The D1 database id is looked up by name at deploy time
+# (the workflow fills in DATABASE_ID below), so no account ids live in this public repo.
+name = "travel-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://travel.xoleigh.com,http://localhost:8788"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "travel"
+database_id = "DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "travel-photos"
+
+# Secret (set by the workflow from the OWNER_KEY GitHub secret, never stored here):
+#   OWNER_KEY_SHA256  SHA-256 of Leigh's owner key
