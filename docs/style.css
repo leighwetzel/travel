@@ -82,7 +82,10 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .entry h3, .place-card h3 { font-size: 22px; font-weight: 750; line-height: 1.2; }
 .entry h3 a, .place-card h3 a { color: var(--ink); text-decoration: none; }
 .entry.plain h3 { font-size: 20px; font-weight: 600; }
-.stars { font-size: 17px; letter-spacing: 2px; color: var(--ink); white-space: nowrap; }
+/* Stars: the design system's sunny yellow, a shade deeper so they read on white (Leigh asked for gold, Dec 15). */
+.stars { font-size: 19px; letter-spacing: 1px; white-space: nowrap; }
+.stars .on { color: #F5B700; }
+.stars .off { color: #DCE2E8; }
 .unrated { font-size: 14px; color: var(--muted); white-space: nowrap; }
 .note { font-size: 20px; line-height: 1.35; max-width: 680px; }
 .order { font-size: 17px; }

@@ -46,7 +46,7 @@ function clock(hhmm) {
 const photoTime = (p) => (p.taken ? p.taken.slice(11, 16) : null);
 
 function starsHtml(n) {
-  if (n) return `<span class="stars" role="img" aria-label="${n} of 5 stars">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+  if (n) return `<span class="stars" role="img" aria-label="${n} of 5 stars"><span class="on">${'★'.repeat(n)}</span><span class="off">${'★'.repeat(5 - n)}</span></span>`;
   return state.trip?.viewer === 'owner' ? '<span class="unrated">Not rated yet</span>' : '';
 }
 function photoUrl(p, size) { return `${API}/photos/${p.id}/${size}?${state.trip.photo_query}`; }
