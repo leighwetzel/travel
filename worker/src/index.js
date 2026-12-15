@@ -182,7 +182,7 @@ async function tripView(env, tripId, a) {
       .filter((mo) => owner || mo.include_in_guides)
       .map((mo) => ({ id: mo.id, date: mo.date, time: mo.time, caption: mo.caption, visit_id: mo.visit_id, by: mo.by_person })),
     photos: photos.results
-      .filter((p) => owner || !p.hidden)
+      .filter((p) => !p.hidden) // hidden photos stay stored but show to no one
       .map((p) => ({ id: p.id, taken: p.taken_local, visit_id: p.visit_id, moment_id: p.moment_id, alt: p.alt,
         caption: p.caption, by: p.by_person, w: p.width, h: p.height })),
     // What the page appends to photo addresses.
