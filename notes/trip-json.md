@@ -41,5 +41,6 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   payment dates don't belong in trip.json at all.
 - **Photos** sit next to trip.json in `photos/`. `item` ties a photo to a visit; photos with no item are grouped
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
-  the cover of that item's place.
+  the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a
+  screenshot taken from a video months later.
 - **Removed items** (gone from a later trip.json) are hidden, not deleted.

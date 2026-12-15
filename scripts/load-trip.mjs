@@ -66,13 +66,15 @@ for (const file of files) {
   const meta = listed.get(file) ?? {};
   const ex = (await exifr.parse(bytes, { reviveValues: false, pick: ['DateTimeOriginal', 'SubSecTimeOriginal', 'OffsetTimeOriginal', 'OffsetTime', 'Model'] }).catch(() => null)) ?? {};
 
-  let taken = ex.DateTimeOriginal ? ex.DateTimeOriginal.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T') : null;
-  if (taken && ex.SubSecTimeOriginal) taken += '.' + String(ex.SubSecTimeOriginal).slice(0, 2);
+  // trip.json can set "taken" (YYYY-MM-DDTHH:MM) for photos whose own date is wrong, like a screenshot from a video.
+  let taken = meta.taken ? (meta.taken.length === 16 ? meta.taken + ':00' : meta.taken)
+    : ex.DateTimeOriginal ? ex.DateTimeOriginal.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T') : null;
+  if (taken && !meta.taken && ex.SubSecTimeOriginal) taken += '.' + String(ex.SubSecTimeOriginal).slice(0, 2);
   const item = meta.item ? t.items.find((i) => i.id === meta.item) : null;
   if (!taken && item) taken = `${item.date}T${item.time ?? '12:00'}:00`;
   if (!taken) { console.warn(`! ${file}: no time taken and no item to place it; skipped`); continue; }
   const day = t.days.find((d) => d.date === taken.slice(0, 10));
-  let offset = ex.OffsetTimeOriginal || ex.OffsetTime || (day ? tzOffset(day.tz, taken) : null);
+  let offset = (!meta.taken && (ex.OffsetTimeOriginal || ex.OffsetTime)) || (day ? tzOffset(day.tz, taken) : null);
   if (offset === 'Z') offset = '+00:00';
 
   const p = {
