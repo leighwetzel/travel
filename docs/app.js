@@ -112,10 +112,14 @@ function dayEntries(t, date) {
     const ps = t.m.allPhotos(v);
     return { kind: 'visit', v, time: v.time || (ps[0] ? photoTime(ps[0]) : null), photos: ps };
   });
+  // Sort by time. An entry with no time keeps its place after the entry before it.
+  let last = '';
+  entries.forEach((e, i) => { e.key = e.time || last; e.i = i; last = e.key; });
+  entries.sort((a, b) => a.key.localeCompare(b.key) || a.i - b.i);
   // Moments slot in after the last entry at or before their time.
   for (const mo of looseMoments(t, date)) {
     let at = 0;
-    entries.forEach((e, i) => { if (e.time && e.time <= mo.time) at = i + 1; });
+    entries.forEach((e, i) => { if ((e.key ?? e.time) && (e.key ?? e.time) <= mo.time) at = i + 1; });
     entries.splice(at, 0, mo);
   }
   return entries;
