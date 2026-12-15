@@ -72,7 +72,8 @@ for (const file of files) {
   if (!taken && item) taken = `${item.date}T${item.time ?? '12:00'}:00`;
   if (!taken) { console.warn(`! ${file}: no time taken and no item to place it; skipped`); continue; }
   const day = t.days.find((d) => d.date === taken.slice(0, 10));
-  const offset = ex.OffsetTimeOriginal || ex.OffsetTime || (day ? tzOffset(day.tz, taken) : null);
+  let offset = ex.OffsetTimeOriginal || ex.OffsetTime || (day ? tzOffset(day.tz, taken) : null);
+  if (offset === 'Z') offset = '+00:00';
 
   const p = {
     id, file, taken, offset, utc: offset ? toUtc(taken, offset) : null, camera: ex.Model ?? null,
