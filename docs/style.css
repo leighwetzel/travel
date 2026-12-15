@@ -94,6 +94,7 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .stops li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
 .stops .n { width: 26px; height: 26px; border-radius: 13px; background: var(--blue-tint); color: var(--blue); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .stops b { font-size: 17px; font-weight: 600; }
+.stops b a { color: var(--ink); text-decoration: none; }
 .stops .grid { margin-top: 8px; }
 .moment figcaption { font-size: 17px; }
 .daypager { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; font-size: 17px; }

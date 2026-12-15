@@ -187,7 +187,9 @@ function visitBody(t, v, photos, list) {
   if (stops.length) {
     parts.push(`<ol class="stops">${stops.map((s, i) => {
       const sp = t.m.photosOf.get(s.id) || [];
-      return `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${esc(s.title)}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}</div></li>`;
+      const spl = s.place_key ? t.m.places.get(s.place_key) : null;
+      const name = spl ? `<a href="${withK(`/${t.trip.id}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
+      return `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
     }).join('')}</ol>`);
     const own = t.m.photosOf.get(v.id) || [];
     if (own.length) parts.push(grid(own, list));
