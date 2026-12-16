@@ -149,11 +149,7 @@ function tripHeader(t, tab) {
       <a href="${withK(`${t.base}`)}" ${tab === 'days' ? 'aria-current="page"' : ''}>As it happened</a>
       <a href="${withK(`${t.base}/places`)}" ${tab === 'places' ? 'aria-current="page"' : ''}>${FAVORITES}</a>
     </nav>
-  </header>${t.viewer === 'owner' ? ownerBar(t) : ''}`;
-}
-
-function ownerBar(t) {
-  return `<p class="owner-note">Only you see this view. <a href="/people">People</a> sets who else can.</p>`;
+  </header>`;
 }
 
 function dayNav(t, current) {
