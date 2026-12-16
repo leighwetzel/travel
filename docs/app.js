@@ -305,15 +305,139 @@ function foot() {
   return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
 }
 
+// ---------------------------------------------------------------- home: By place (default) and By year
+
+// Countries group under these headings, in this order. A country not listed goes under "Elsewhere".
+const REGIONS = [
+  ['Europe', ['Austria', 'Belgium', 'Croatia', 'Czechia', 'Denmark', 'England', 'Finland', 'France', 'Germany', 'Greece', 'Hungary',
+    'Iceland', 'Ireland', 'Italy', 'Malta', 'Monaco', 'Netherlands', 'Norway', 'Poland', 'Portugal', 'Scotland', 'Spain', 'Sweden',
+    'Switzerland', 'United Kingdom', 'Wales']],
+  ['North America', ['Bahamas', 'Belize', 'Canada', 'Costa Rica', 'Greenland', 'Mexico', 'United States']],
+  ['South America', ['Argentina', 'Brazil', 'Chile', 'Colombia', 'Ecuador', 'Peru', 'Uruguay']],
+  ['Asia', ['Cambodia', 'China', 'Hong Kong', 'India', 'Indonesia', 'Japan', 'Malaysia', 'Philippines', 'Singapore', 'South Korea',
+    'Taiwan', 'Thailand', 'Vietnam']],
+  ['Africa & Middle East', ['Egypt', 'Israel', 'Jordan', 'Kenya', 'Morocco', 'South Africa', 'Tanzania', 'Turkey', 'United Arab Emirates']],
+  ['Oceania', ['Australia', 'Fiji', 'French Polynesia', 'New Zealand']],
+];
+const regionOf = (country) => REGIONS.find(([, cs]) => cs.includes(country))?.[0] || 'Elsewhere';
+
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const daysBetween = (a, b) => Math.round((Date.UTC(...b.split('-').map((n, i) => n - (i === 1))) - Date.UTC(...a.split('-').map((n, i) => n - (i === 1)))) / 86400000);
+const monYear = (iso) => { const p = dateParts(iso); return `${MON[p.m - 1]} ${p.y}`; };
+function dateRange(a, b, withYear = true) {
+  const p = dateParts(a), q = dateParts(b);
+  const y = withYear ? `, ${q.y}` : '';
+  if (a === b) return `${MON[p.m - 1]} ${p.d}${y}`;
+  if (p.y !== q.y) return `${MON[p.m - 1]} ${p.d}, ${p.y} – ${MON[q.m - 1]} ${q.d}, ${q.y}`;
+  return p.m === q.m ? `${MON[p.m - 1]} ${p.d} – ${q.d}${y}` : `${MON[p.m - 1]} ${p.d} – ${MON[q.m - 1]} ${q.d}${y}`;
+}
+const tripPhoto = (tr, id) => `${API}/photos/${id}/thumb?${tr.photo_query}`;
+const PLANE = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2 -7h-4l-2 2h-3l2 -4l-2 -4h3l2 2h4l-2 -7h3z"/></svg>';
+const thumb = (tr, id) => id ? `<img src="${tripPhoto(tr, id)}" alt="" loading="lazy" draggable="false">` : `<span class="thumb-empty">${PLANE}</span>`;
+const tripName = (tr) => tr.short_title || tr.title;
+
 async function renderHome() {
   if (!ownerKey() && !viewer()) return renderSignIn();
   shell('<div class="wrap"><p class="loading">Loading…</p></div>');
-  try {
-    const { trips } = await api('/trips');
-    const owner = !!ownerKey();
-    shell(`<div class="wrap"><header class="trip-head"><h1>Trips</h1></header><div class="main">${trips.map((tr) => `<a class="day-card" href="/${tr.id}">
-      <div class="when">${owner ? (tr.people ? `${tr.people} ${tr.people === 1 ? 'person' : 'people'} can see this` : 'Only you') : esc(tr.start_date.slice(0, 4))}</div><h2>${esc(tr.short_title || tr.title)}</h2><div class="detail">${esc(tr.title)}</div></a>`).join('') || `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`}</div>${foot()}</div>`);
-  } catch (e) { if (e.status === 401 && !ownerKey()) { localStorage.removeItem(VIEWER); return renderSignIn(); } renderError(e); }
+  let trips;
+  try { ({ trips } = await api('/trips')); } catch (e) {
+    if (e.status === 401 && !ownerKey()) { localStorage.removeItem(VIEWER); return renderSignIn(); }
+    return renderError(e);
+  }
+  const owner = !!ownerKey();
+  // A friend who can see one trip goes straight to it.
+  if (!owner && trips.length === 1) { history.replaceState(null, '', `/${trips[0].id}`); return route(); }
+  const byYear = new URLSearchParams(location.search).get('by') === 'year';
+  const today = todayIso();
+  const next = trips.filter((t) => t.end_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+  const nextCard = next ? `<a class="next-trip" href="/${esc(next.id)}">
+      <span class="thumb">${thumb(next, next.cover)}</span>
+      <span><span class="detail">${next.start_date > today ? 'Next trip' : 'Happening now'}</span>
+        <span class="nt-title">${esc(tripName(next))}</span>
+        <span class="detail">${dateRange(next.start_date, next.end_date)}</span>
+        ${next.start_date > today ? `<span class="tag">In ${daysBetween(today, next.start_date)} days</span>` : ''}</span></a>` : '';
+  const seg = `<nav class="seg home-seg" aria-label="Sort trips">
+      <a href="/" ${byYear ? '' : 'aria-current="page"'}>By place</a><a href="/?by=year" ${byYear ? 'aria-current="page"' : ''}>By year</a></nav>`;
+  const body = !trips.length ? `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`
+    : byYear ? homeByYear(trips, owner, today) : homeByPlace(trips, today);
+  shell(`<div class="wrap"><header class="trip-head home-head"><h1>Trips</h1>${trips.length > 1 ? seg : ''}</header>
+    ${nextCard}${body}${foot()}</div>`);
+  document.title = 'Trips · Travel';
+}
+
+function homeByPlace(trips, today) {
+  // country -> { cities, visits: [{ trip, entry }] }, newest visit first (trips arrive newest first).
+  const byCountry = new Map();
+  for (const tr of trips) {
+    const entries = tr.countries.length ? tr.countries : [{ country: null, cities: [], from: tr.start_date, to: tr.end_date, photo: null }];
+    for (const c of entries) {
+      const k = c.country || '';
+      if (!byCountry.has(k)) byCountry.set(k, { country: c.country, cities: [], visits: [] });
+      const g = byCountry.get(k);
+      for (const city of c.cities) if (!g.cities.includes(city.name)) g.cities.push(city.name);
+      g.visits.push({ tr, c });
+    }
+  }
+  const groups = new Map(REGIONS.map(([r]) => [r, []]));
+  groups.set('Elsewhere', []);
+  for (const g of byCountry.values()) groups.get(g.country ? regionOf(g.country) : 'Elsewhere').push(g);
+  const sections = [...groups].filter(([, gs]) => gs.length).map(([region, gs]) => {
+    gs.sort((a, b) => (a.country || '~').localeCompare(b.country || '~'));
+    return `<section class="region"><h2>${esc(region)}</h2>${gs.map((g) => countryRow(g, today)).join('')}</section>`;
+  });
+  return `<div class="regions">${sections.join('')}</div>`;
+}
+
+function countryRow(g, today) {
+  // The picture: the newest visit's best photo in this country.
+  const pic = g.visits.find((v) => v.c.photo);
+  const first = g.visits[0];
+  const href = (v) => `/${v.tr.id}${v.c.cities.length === 1 && v.tr.countries.length > 1 ? `/${v.c.cities[0].slug}` : ''}`;
+  const visits = g.visits.map((v) => {
+    const soon = v.tr.start_date > today;
+    const where = g.visits.length > 1 && v.c.cities.length ? `${esc(v.c.cities.map((x) => x.name).join(', '))} · ` : '';
+    const part = v.tr.countries.length > 1 ? `<a href="/${esc(v.tr.id)}">${esc(tripName(v.tr))}</a>` : '';
+    return `<div class="visit">${where}${monYear(v.c.from)}${part ? ` · ${part}` : ''}${soon ? ' <span class="tag">Coming up</span>' : ''}</div>`;
+  }).join('');
+  return `<div class="country">
+    <a class="thumb" href="${esc(href(first))}" tabindex="-1" aria-hidden="true">${pic ? thumb(pic.tr, pic.c.photo) : thumb(null, null)}</a>
+    <div class="c-body"><a class="c-name" href="${esc(href(first))}">${esc(g.country || tripName(first.tr))}</a>
+      ${g.cities.length ? `<div class="c-cities">${esc(g.cities.join(', '))}</div>` : ''}${visits}</div></div>`;
+}
+
+function homeByYear(trips, owner, today) {
+  const years = new Map();
+  for (const tr of trips) {
+    const y = tr.start_date.slice(0, 4);
+    if (!years.has(y)) years.set(y, []);
+    years.get(y).push(tr);
+  }
+  return [...years].map(([y, trs]) => `<section class="year"><h2>${y}</h2>${trs.map((tr) => {
+    const n = daysBetween(tr.start_date, tr.end_date) + 1;
+    const who = owner ? ` · ${tr.people ? `${tr.people} ${tr.people === 1 ? 'person' : 'people'} can see this` : 'only you'}` : '';
+    return `<a class="country" href="/${esc(tr.id)}"><span class="thumb" aria-hidden="true">${thumb(tr, tr.cover)}</span>
+      <span class="c-body"><span class="c-name">${esc(tripName(tr))}</span>
+      <span class="visit">${dateRange(tr.start_date, tr.end_date)} · ${n} days${who}</span>
+      ${tr.start_date > today ? '<span class="tag">Coming up</span>' : ''}</span></a>`;
+  }).join('')}</section>`).join('');
+}
+
+// Before a trip starts, friends see only its route: each city and its dates.
+function renderRoute(t) {
+  const stops = [];
+  for (const d of t.days) {
+    const name = d.city && d.city !== 'At sea' ? d.city : (d.short || 'At sea');
+    const last = stops[stops.length - 1];
+    if (last && last.name === name) last.to = d.date; else stops.push({ name, from: d.date, to: d.date });
+  }
+  const n = daysBetween(t.trip.start, t.trip.end) + 1;
+  shell(`<div class="wrap"><header class="trip-head"><div><h1>${esc(t.trip.title)}</h1>
+      <div class="trip-meta"><span class="tag">${monYear(t.trip.start)}</span>${n} days · starts in ${daysBetween(todayIso(), t.trip.start)} days</div></div></header>
+    <div class="main" style="max-width:640px"><h2 class="section-h">Where we’ll be</h2>
+    <ol class="route">${stops.map((s, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(s.name)}</b><br>
+      <span class="detail">${dateRange(s.from, s.to, false)}</span></span></li>`).join('')}</ol>
+    <p class="detail">Day-by-day pages, photos and ${FAVORITES} start on ${longDate(t.trip.start)}.</p></div>${foot()}</div>`);
+  document.title = `${t.trip.title} · Travel`;
 }
 
 async function renderPeople(data) {
@@ -588,6 +712,7 @@ async function route() {
   const t = scope(state.trip, city);
   if (!t) return renderMissing('That city isn’t part of this trip.');
   state.view = t;
+  if (t.viewer !== 'owner' && t.trip.start > todayIso()) return renderRoute(t); // before the trip: the route only
   if (parts[1] === 'days' && parts[2]) return renderDay(t, parts[2]);
   if (parts[1] === 'places' && parts[2]) return renderPlace(t, parts[2]);
   if (parts[1] === 'places') return renderFavorites(t);

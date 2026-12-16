@@ -54,23 +54,12 @@ async function route(request, env, url) {
     }
   }
 
-  // GET /trips -> the owner's trips with how many people can see each, or a friend's own trips
+  // GET /trips -> the trips this person can see, newest first, each with its countries and cities for the
+  // homepage (By place) and a cover photo. Owner rows also say how many people can see each trip.
   if (m === 'GET' && parts[0] === 'trips' && parts.length === 1) {
     const who = await person(request, env);
     if (!who) throw new HttpError(401, 'Sign in');
-    if (who.role === 'viewer') {
-      const { results } = await env.DB.prepare(who.all_trips
-        ? 'SELECT id, title, short_title, start_date, end_date FROM trips ORDER BY start_date DESC'
-        : `SELECT DISTINCT t.id, t.title, t.short_title, t.start_date, t.end_date FROM trips t
-           JOIN viewer_access a ON a.trip_id = t.id WHERE a.person_id = ? ORDER BY t.start_date DESC`)
-        .bind(...(who.all_trips ? [] : [who.id])).all();
-      return json({ trips: results });
-    }
-    const { results } = await env.DB.prepare(
-      `SELECT t.id, t.title, t.short_title, t.start_date, t.end_date,
-              (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
-         FROM trips t ORDER BY t.start_date DESC`).all();
-    return json({ trips: results });
+    return json({ trips: await tripsList(env, who) }, 200, { 'Cache-Control': 'no-store' });
   }
 
   // GET /trips/:id -> the whole trip, shaped for whoever is asking
@@ -263,6 +252,69 @@ async function tripView(env, tripId, a) {
     // What the page appends to photo addresses.
     photo_query: `t=${await makePhotoToken(env, tripId, a.role)}`,
   };
+  return out;
+}
+
+// ---------------------------------------------------------------- the homepage list
+
+// Friends get only what tripView() would show them: no draft days, only their cities, and covers only
+// from days they can see. Days "At sea" (or with no city) are left out of the places.
+async function tripsList(env, who) {
+  const owner = who.role !== 'viewer';
+  const [trips, days, places, covers, access] = await Promise.all([
+    env.DB.prepare(`SELECT t.id, t.title, t.short_title, t.start_date, t.end_date, t.cover_photo,
+        (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
+        FROM trips t ORDER BY t.start_date DESC`).all(),
+    env.DB.prepare('SELECT trip_id, date, city, country, draft FROM days ORDER BY trip_id, date').all(),
+    env.DB.prepare('SELECT trip_id, area, country FROM places WHERE country IS NOT NULL').all(),
+    // Candidate cover photos: the trip's own, and each place's, best rated first.
+    env.DB.prepare(`SELECT p.trip_id, p.country, p.stars, ph.id, ph.taken_local FROM places p
+        JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
+        WHERE p.country IS NOT NULL ORDER BY p.stars IS NULL, p.stars DESC, ph.taken_local`).all(),
+    owner || who.all_trips ? Promise.resolve({ results: [] })
+      : env.DB.prepare('SELECT trip_id, city FROM viewer_access WHERE person_id = ?').bind(who.id).all(),
+  ]);
+  const tripCovers = await env.DB.prepare(`SELECT id, trip_id, taken_local FROM photos
+      WHERE complete = 1 AND hidden = 0 AND id IN (SELECT cover_photo FROM trips WHERE cover_photo IS NOT NULL)`).all();
+
+  const out = [];
+  for (const t of trips.results) {
+    let cities = null; // null = every city
+    if (!owner && !who.all_trips) {
+      const rows = access.results.filter((a) => a.trip_id === t.id);
+      if (!rows.length) continue;
+      cities = rows.some((r) => r.city === '') ? null : rows.map((r) => r.city);
+    }
+    let ds = days.results.filter((d) => d.trip_id === t.id);
+    if (!owner) ds = ds.filter((d) => !d.draft);
+    if (cities) ds = ds.filter((d) => d.city && cities.includes(slug(d.city)));
+    const dates = new Set(ds.map((d) => d.date));
+    const placeCountry = {};
+    for (const p of places.results) if (p.trip_id === t.id && p.area && !placeCountry[p.area]) placeCountry[p.area] = p.country;
+
+    // Countries in the order the trip reaches them; cities in order within each.
+    const countries = [];
+    for (const d of ds) {
+      if (!d.city || /^at sea$/i.test(d.city)) continue;
+      const country = d.country || placeCountry[d.city] || null;
+      let c = countries.find((x) => x.country === country);
+      if (!c) countries.push(c = { country, cities: [], from: d.date, to: d.date, photo: null });
+      c.to = d.date;
+      if (!c.cities.some((x) => x.name === d.city)) c.cities.push({ name: d.city, slug: slug(d.city) });
+    }
+    const seen = (ph) => owner || dates.has((ph.taken_local || '').slice(0, 10));
+    for (const c of countries) {
+      c.photo = covers.results.find((ph) => ph.trip_id === t.id && ph.country === c.country && seen(ph))?.id ?? null;
+    }
+    const tc = tripCovers.results.find((ph) => ph.trip_id === t.id && ph.id === t.cover_photo && seen(ph));
+    const row = {
+      id: t.id, title: t.title, short_title: t.short_title, start_date: t.start_date, end_date: t.end_date,
+      cover: tc?.id ?? countries.find((c) => c.photo)?.photo ?? null, countries,
+    };
+    if (row.cover || countries.some((c) => c.photo)) row.photo_query = `t=${await makePhotoToken(env, t.id, owner ? 'owner' : 'viewer')}`;
+    if (owner) row.people = t.people;
+    out.push(row);
+  }
   return out;
 }
 

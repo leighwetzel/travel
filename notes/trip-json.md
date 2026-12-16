@@ -9,7 +9,7 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   "version": 1,
   "trip":   { "id": "iceland-2023", "title": "Reykjavík & South Iceland", "short_title": "Iceland 2023",
               "start": "2023-08-12", "end": "2023-08-15", "travelers": "Leigh & Brian", "cover_photo": "blue-lagoon.jpg" },
-  "days":   [ { "date": "2023-08-12", "tz": "Atlantic/Reykjavik", "city": "Reykjavík",
+  "days":   [ { "date": "2023-08-12", "tz": "Atlantic/Reykjavik", "city": "Reykjavík", "country": "Iceland",
                 "title": "Red-eye in, Blue Lagoon, first night in Reykjavík", "short": "Blue Lagoon, Reykjavík" } ],
   "places": [ { "key": "sumac", "name": "Sumac", "kind": "eat", "type": "Lebanese", "area": "Reykjavík", "country": "Iceland",
                 "website": "https://sumac.is/", "map": null,
@@ -43,6 +43,10 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
   the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a
   screenshot taken from a video months later.
+- **Country** on a day groups the trip on the homepage's By place view. Leave it out for days at sea. A day
+  without one takes the country of the trip's places in that city, if any.
+- **Before a trip starts**, friends see only its route: each city and its dates. A trip loaded early for that
+  needs only `trip` and `days` (`places`, `items` and `photos` can be empty).
 - **Draft days**: `"draft": true` on a day hides it, and everything on it, from friends until Leigh presses
   Publish on the trip page. It applies only when the day is first loaded.
 - **Removed items** (gone from a later trip.json) are hidden, not deleted.
