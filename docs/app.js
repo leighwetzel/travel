@@ -144,7 +144,7 @@ function shell(inner) {
 function tripHeader(t, tab) {
   const scoped = state.trip.cities?.length === 1; // a friend who may see one city
   const tr = scoped ? t : state.trip; // a city's page keeps the trip's name, dates and tabs
-  const base = scoped ? t.base : `/${tr.trip.id}`;
+  const base = t.city ? t.base : `/${tr.trip.id}`; // a city's tabs: its own days and its own Favorites
   const p = dateParts(tr.trip.start);
   const days = tr.days.length;
   return `<header class="trip-head">
@@ -177,12 +177,18 @@ function cityRuns() {
 }
 const runDates = (r) => dateRange(r.days[0].date, r.days[r.days.length - 1].date, false);
 const runMeta = (r) => r.days.length > 1 ? `${runDates(r)} · ${r.days.length} days` : runDates(r);
-// A city of several days opens to its day cards; a one-day city opens straight to that day.
-// A city met more than once (days at sea) names which stay with ?from=<first day>.
-function runHref(r) {
-  if (r.days.length === 1 || !r.city) return withK(`/${state.trip.trip.id}/days/${r.days[0].date}`);
-  const again = cityRuns().filter((x) => slug(x.city) === slug(r.city)).length > 1;
+// Every stay in a city, in trip order: a trip can start and end in Paris.
+const staysIn = (city) => cityRuns().filter((x) => x.city && slug(x.city) === slug(city));
+// Each stay in a city is its own page. A city met more than once (Paris Nov 3–5, then Nov 21–25) names the
+// stay with ?from=<its first day>; without it the city's page is its first stay.
+function cityHref(r) {
+  const again = staysIn(r.city).length > 1;
   return withK(`/${state.trip.trip.id}/${slug(r.city)}${again ? `?from=${r.days[0].date}` : ''}`);
+}
+// A stay of one day opens straight to that day; a longer stay opens to its page.
+function runHref(r) {
+  if (!r.city || r.days.length === 1) return withK(`/${state.trip.trip.id}/days/${r.days[0].date}`);
+  return cityHref(r);
 }
 
 // The city list: the whole trip page on a phone, the left column on a wide screen.
@@ -223,11 +229,18 @@ function dayCard(t, d) {
 function renderDays(t) {
   const runs = cityRuns();
   const root = !t.city;
-  const from = new URLSearchParams(location.search).get('from');
-  const run = root ? runs[0] : runs.find((r) => slug(r.city) === slug(t.city) && (!from || r.days[0].date === from))
-    || runs.find((r) => slug(r.city) === slug(t.city)) || runs[0];
-  const days = root || from ? run.days.filter((d) => t.days.some((x) => x.date === d.date)) : t.days;
   const scoped = state.trip.cities?.length === 1; // a friend who may see one city: no trip page above it
+  if (!runs.length) { // no days this viewer can see yet (a new trip, or only drafts)
+    shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="main"><p class="empty">Nothing here yet.</p></div>${foot()}</div>`);
+    document.title = `${state.trip.trip.title} · Travel`;
+    return;
+  }
+  const from = new URLSearchParams(location.search).get('from');
+  // The trip page shows the first stay; a city's page shows one stay: ?from=<its first day>, else the first.
+  const stays = root ? [runs[0]] : staysIn(t.city);
+  if (!stays.length) return renderMissing('That city isn’t part of this trip.');
+  const run = stays.find((r) => r.days[0].date === from) || stays[0];
+  const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
   const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">‹ ${esc(state.trip.trip.title)}</a></nav>`}
     <div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><span>${runMeta({ ...run, days })}</span></div>
     ${days.map((d) => dayCard(t, d)).join('')}
@@ -284,20 +297,24 @@ function renderDay(t, date) {
     return `<article class="entry${plain ? ' plain' : ''}"><div class="time">${clock(e.time)}</div>
       <div class="body">${visitBody(t, e.v, e.photos, list)}</div></article>`;
   }).join('');
-  const prev = t.days[di - 1], next = t.days[di + 1];
   const run = runOf(date);
   const scoped = state.trip.cities?.length === 1;
-  const byCity = !scoped && !t.city && run.days.length === 1; // a one-day city: step to the cities either side
-  const up = scoped ? null : t.city || run.days.length > 1 ? { href: runHref(run), label: run.city } : { href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title };
+  // Previous and next day of the whole trip (what this viewer may see). Days in this city keep the city's
+  // address; the rest use the trip's.
+  const all = state.trip.days, ai = all.findIndex((x) => x.date === date);
+  const prev = all[ai - 1], next = all[ai + 1];
+  const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${state.trip.trip.id}`}/days/${x.date}`);
+  // Up: this stay's page when it has more than this one day, else the trip.
+  const up = scoped ? null : run.city && run.days.length > 1 ? { href: cityHref(run), label: run.city } : { href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title };
   shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
     ${up ? `<nav class="crumbs back"><a href="${up.href}">‹ ${esc(up.label)}</a></nav>` : ''}
     ${run.days.length === 1 && run.city ? `<div class="city-head"><h2>${esc(run.city)}</h2><span>${runMeta(run)}</span></div>` : ''}
     <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
     ${body || '<p class="empty">Nothing here yet.</p>'}
-    ${byCity ? cityPager(run) : `<nav class="daypager" aria-label="Other days">
-      ${prev ? `<a href="${withK(`${t.base}/days/${prev.date}`)}">‹ Day ${prev.n}</a>` : `<a href="${withK(`${t.base}`)}">‹ All days</a>`}
-      ${next ? `<a href="${withK(`${t.base}/days/${next.date}`)}">Day ${next.n} ›</a>` : '<span></span>'}
-    </nav>`}</div></div>${foot()}</div>`);
+    <nav class="daypager" aria-label="Other days">
+      ${prev ? `<a href="${dayHref(prev)}">‹ Day ${prev.n}</a>` : '<span></span>'}
+      ${next ? `<a href="${dayHref(next)}">Day ${next.n} ›</a>` : '<span></span>'}
+    </nav></div></div>${foot()}</div>`);
   document.title = `Day ${d.n} · ${t.trip.title}`;
 }
 
