@@ -150,8 +150,9 @@ function ownerBar(t) {
   const link = t.share ? `${location.origin}/${t.trip.id}?k=${t.share.key}` : null;
   return `<section class="owner-bar" aria-label="Sharing">
     <div><b>Only you see this view.</b> ${link ? 'Friends with this link see everything here except private notes and “Not rated yet.”' : 'Not shared yet: nobody else can open this trip.'}</div>
-    ${link ? `<div class="row"><code id="shareLink">${esc(link)}</code></div>
+    ${link ? `<div class="row" id="shareRow" hidden><code id="shareLink">${esc(link)}</code></div>
       <div class="row"><button type="button" class="primary" data-act="copy">Copy link</button>
+      <button type="button" data-act="reveal" aria-controls="shareRow" aria-expanded="false">Show link</button>
       <button type="button" data-act="share">New link</button>
       <button type="button" class="danger" data-act="unshare">Turn off</button></div>`
     : `<div class="row"><button type="button" class="primary" data-act="share">Make a share link</button></div>`}
@@ -385,15 +386,22 @@ function openViewer(list, i) {
 
 document.addEventListener('contextmenu', (e) => { if (e.target.tagName === 'IMG') e.preventDefault(); });
 
+function showShare(on) {
+  document.getElementById('shareRow').hidden = !on;
+  const b = document.querySelector('[data-act="reveal"]');
+  b.textContent = on ? 'Hide link' : 'Show link'; b.setAttribute('aria-expanded', String(on));
+}
+
 document.addEventListener('click', async (e) => {
   const v = e.target.closest('[data-view]');
   if (v) { openViewer(viewerLists[Number(v.dataset.view)], Number(v.dataset.i) || 0); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'copy') {
     const text = document.getElementById('shareLink').textContent;
-    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select and copy the link above'; }
+    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { showShare(true); e.target.textContent = 'Select and copy the link above'; }
     return;
   }
+  if (act === 'reveal') { showShare(document.getElementById('shareRow').hidden); return; }
   if (act === 'share' || act === 'unshare') {
     if (act === 'share' && state.trip.share && !confirmSoft(e.target, 'The old link will stop working. Tap again to make a new one.')) return;
     if (act === 'unshare' && !confirmSoft(e.target, 'Tap again: the link, its pages and photos stop working.')) return;

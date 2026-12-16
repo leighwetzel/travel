@@ -41,6 +41,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 /* Owner bar */
 .owner-bar { border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
 .owner-bar .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.owner-bar [hidden] { display: none; }
 .owner-bar code { font-size: 14px; background: var(--control); padding: 4px 8px; border-radius: 6px; word-break: break-all; }
 button, .btn { font: 600 17px var(--font); border-radius: var(--r-btn); min-height: 44px; padding: 0 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
