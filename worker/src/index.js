@@ -237,7 +237,7 @@ async function tripView(env, tripId, a) {
     days: dayRows,
     places: places.results.filter((p) => !a.cities || placeKeys.has(p.key)).map((p) => {
       const o = {
-        key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, website: p.website, map_url: p.map_url,
+        key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, country: p.country, website: p.website, map_url: p.map_url,
         stars: p.stars, note: p.note, order_this: p.order_this, include_in_guides: p.include_in_guides,
         cover_photo: p.cover_photo,
       };

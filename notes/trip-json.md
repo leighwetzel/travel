@@ -11,7 +11,7 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
               "start": "2023-08-12", "end": "2023-08-15", "travelers": "Leigh & Brian", "cover_photo": "blue-lagoon.jpg" },
   "days":   [ { "date": "2023-08-12", "tz": "Atlantic/Reykjavik", "city": "Reykjavík",
                 "title": "Red-eye in, Blue Lagoon, first night in Reykjavík", "short": "Blue Lagoon, Reykjavík" } ],
-  "places": [ { "key": "sumac", "name": "Sumac", "kind": "eat", "type": "Lebanese", "area": "Reykjavík",
+  "places": [ { "key": "sumac", "name": "Sumac", "kind": "eat", "type": "Lebanese", "area": "Reykjavík", "country": "Iceland",
                 "website": "https://sumac.is/", "map": null,
                 "stars": 5, "note": "…", "order_this": "…", "private_note": "…", "include_in_guides": null } ],
   "items":  [ { "id": "ice-d1-sumac", "date": "2023-08-12", "time": "18:30", "kind": "meal", "place": "sumac",

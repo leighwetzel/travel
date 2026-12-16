@@ -258,7 +258,6 @@ function placeCard(t, pl) {
     <h3><a href="${href}">${esc(pl.name)}</a></h3>
     ${starsHtml(pl.stars)}
     ${sub ? `<div class="detail">${esc(sub)}</div>` : ''}
-    ${pl.note ? `<p class="pc-note">${esc(pl.note)}</p>` : ''}
   </article>`;
 }
 
@@ -269,10 +268,15 @@ function renderPlace(t, key) {
   const photos = visits.flatMap(t.m.allPhotos);
   const cover = t.m.coverOf(pl);
   const stops = visits.flatMap((v) => t.m.stopsOf.get(v.id) || []);
-  shell(`<div class="wrap">${tripHeader(t, isFavorite(pl) ? 'places' : 'days')}<div class="place-page">
+  // Breadcrumb = where it is; the pill = the trip it was part of, opening the day of the visit.
+  const crumbs = [pl.country, pl.area].filter(Boolean).map(esc);
+  const tripHref = visits.length ? `${t.base}/days/${visits[0].date}` : t.base;
+  shell(`<div class="wrap">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
+    <div class="trip-pills"><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
+    <div class="place-page">
     ${cover ? `<button type="button" class="hero" data-view="${viewerLists.push(photos) - 1}" data-i="${Math.max(0, photos.indexOf(cover))}" aria-label="Open photos"><img src="${photoUrl(cover, 'large')}" alt="${esc(cover.alt || '')}" draggable="false"></button>` : ''}
-    <div class="title-row"><h2>${esc(pl.name)}</h2>${starsHtml(pl.stars)}</div>
-    <div class="detail">${esc([pl.type, pl.area].filter(Boolean).join(' · '))}</div>
+    <div class="title-row"><h1>${esc(pl.name)}</h1>${starsHtml(pl.stars)}</div>
+    ${pl.type ? `<div class="detail">${esc(pl.type)}</div>` : ''}
     ${pl.note ? `<p class="note">${esc(pl.note)}</p>` : ''}
     ${pl.order_this ? `<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>` : ''}
     ${pl.private_note ? `<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>` : ''}

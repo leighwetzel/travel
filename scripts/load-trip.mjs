@@ -139,10 +139,10 @@ for (const p of photos) {
 }
 for (const pl of t.places) {
   const site = SITE_FIELDS.filter((f) => f in pl);
-  const cols = ['trip_id', 'key', 'name', 'kind', 'type', 'area', 'website', 'map_url', 'cover_photo', ...site];
-  const vals = [tripId, pl.key, pl.name, pl.kind, pl.type, pl.area, pl.website, pl.map, placeCover[pl.key] ?? null,
+  const cols = ['trip_id', 'key', 'name', 'kind', 'type', 'area', 'country', 'website', 'map_url', 'cover_photo', ...site];
+  const vals = [tripId, pl.key, pl.name, pl.kind, pl.type, pl.area, pl.country ?? null, pl.website, pl.map, placeCover[pl.key] ?? null,
     ...site.map((f) => (f === 'include_in_guides' && pl[f] != null ? (pl[f] ? 1 : 0) : pl[f]))];
-  const upd = ['name', 'kind', 'type', 'area', 'website', 'map_url', ...site].map((c) => `${c} = excluded.${c}`);
+  const upd = ['name', 'kind', 'type', 'area', 'country', 'website', 'map_url', ...site].map((c) => `${c} = excluded.${c}`);
   upd.push('cover_photo = COALESCE(excluded.cover_photo, places.cover_photo)');
   sql.push(`INSERT INTO places (${cols.join(', ')}) VALUES (${vals.map(q).join(', ')})
 ON CONFLICT (trip_id, key) DO UPDATE SET ${upd.join(', ')};`);
