@@ -43,4 +43,6 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
   the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a
   screenshot taken from a video months later.
+- **Draft days**: `"draft": true` on a day hides it, and everything on it, from friends until Leigh presses
+  Publish on the trip page. It applies only when the day is first loaded.
 - **Removed items** (gone from a later trip.json) are hidden, not deleted.

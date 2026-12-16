@@ -149,7 +149,15 @@ function tripHeader(t, tab) {
       <a href="${withK(`${t.base}`)}" ${tab === 'days' ? 'aria-current="page"' : ''}>As it happened</a>
       <a href="${withK(`${t.base}/places`)}" ${tab === 'places' ? 'aria-current="page"' : ''}>${FAVORITES}</a>
     </nav>
-  </header>`;
+  </header>${draftBar(t)}`;
+}
+
+// Owner only, and only while some days are drafts.
+function draftBar(t) {
+  const n = t.viewer === 'owner' ? state.trip.days.filter((d) => d.draft).length : 0;
+  if (!n) return '';
+  return `<p class="draft-bar">${n} draft day${n === 1 ? '' : 's'}: only you see ${n === 1 ? 'it' : 'them'}.
+    <button type="button" class="small" data-act="publish">Publish</button></p>`;
 }
 
 function dayNav(t, current) {
@@ -161,7 +169,7 @@ function renderDays(t) {
   const cards = t.days.map((d, i) => {
     const ps = t.m.dayPhotos(d.date);
     return `<a class="day-card" href="${withK(`${t.base}/days/${d.date}`)}">
-      <div class="when">Day ${d.n} · ${longDate(d.date)}</div>
+      <div class="when">Day ${d.n} · ${longDate(d.date)}${d.draft ? ' · <span class="draft-tag">Draft</span>' : ''}</div>
       <h2>${esc(d.title || d.short || d.city)}</h2>
       ${ps.length ? `<div class="grid" aria-hidden="true">${ps.slice(0, 4).map((p, j) => `<span style="aspect-ratio:1;border-radius:10px;overflow:hidden;position:relative;background:#E9EDF1"><img src="${photoUrl(p, 'thumb')}" alt="" loading="lazy" draggable="false" style="width:100%;height:100%;object-fit:cover;display:block">${j === 3 && ps.length > 4 ? `<span class="more">+${ps.length - 3}</span>` : ''}</span>`).join('')}</div>` : ''}
     </a>`;
@@ -219,7 +227,7 @@ function renderDay(t, date) {
   }).join('');
   const prev = t.days[di - 1], next = t.days[di + 1];
   shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="cols">${dayNav(t, date)}<div class="main">
-    <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
+    <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
     ${body || '<p class="empty">Nothing here yet.</p>'}
     <nav class="daypager" aria-label="Other days">
       ${prev ? `<a href="${withK(`${t.base}/days/${prev.date}`)}">‹ Day ${prev.n}</a>` : `<a href="${withK(`${t.base}`)}">‹ All days</a>`}
@@ -439,6 +447,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'copy') {
     const text = document.getElementById('shareLink').textContent;
     try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { document.getElementById('personMsg').textContent = text; }
+    return;
+  }
+  if (act === 'publish') {
+    const b = e.target.closest('[data-act]');
+    if (!confirmSoft(b, 'Tap again to show them to everyone')) return;
+    await api(`/trips/${state.tripId}/publish`, { method: 'POST' });
+    state.trip = null; route();
     return;
   }
   if (act === 'pcprev' || act === 'pcnext') {

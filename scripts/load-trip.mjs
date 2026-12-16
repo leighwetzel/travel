@@ -125,7 +125,9 @@ ON CONFLICT (id) DO UPDATE SET title = excluded.title, short_title = excluded.sh
 
 sql.push(`DELETE FROM days WHERE trip_id = ${q(tripId)} AND date NOT IN (${t.days.map((d) => q(d.date)).join(', ')});`);
 for (const d of t.days) {
-  sql.push(`INSERT INTO days (trip_id, date, tz, city, title, short) VALUES (${q(tripId)}, ${q(d.date)}, ${q(d.tz)}, ${q(d.city)}, ${q(d.title)}, ${q(d.short)})
+  // "draft": true hides a new day from friends until Leigh publishes it on the site. Only set when the day is
+  // first loaded, so a later load never hides a day she has published.
+  sql.push(`INSERT INTO days (trip_id, date, tz, city, title, short, draft) VALUES (${q(tripId)}, ${q(d.date)}, ${q(d.tz)}, ${q(d.city)}, ${q(d.title)}, ${q(d.short)}, ${d.draft ? 1 : 0})
 ON CONFLICT (trip_id, date) DO UPDATE SET tz = excluded.tz, city = excluded.city, title = excluded.title, short = excluded.short;`);
 }
 

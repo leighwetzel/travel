@@ -115,6 +115,13 @@ async function route(request, env, url) {
     }
   }
 
+  // Owner: POST /trips/:id/publish -> every draft day of the trip is shown to the people who can see it.
+  if (m === 'POST' && parts[0] === 'trips' && parts[2] === 'publish' && parts.length === 3) {
+    await requireOwner(request, env);
+    const r = await env.DB.prepare('UPDATE days SET draft = 0 WHERE trip_id = ? AND draft = 1').bind(parts[1]).run();
+    return json({ published: r.meta.changes });
+  }
+
   // Owner: who can see a trip. GET lists, POST {name, password, city} adds (or updates a password),
   // DELETE /trips/:id/people/:person?city= removes that access. A friend with no access left sees nothing.
   if (parts[0] === 'trips' && parts[2] === 'people') {
@@ -211,7 +218,7 @@ async function tripView(env, tripId, a) {
   const owner = a.role === 'owner';
   const [trip, days, places, visits, moments, photos] = await Promise.all([
     env.DB.prepare('SELECT * FROM trips WHERE id = ?').bind(tripId).first(),
-    env.DB.prepare('SELECT date, tz, city, title, short FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
+    env.DB.prepare('SELECT date, tz, city, title, short, draft FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
     env.DB.prepare('SELECT * FROM places WHERE trip_id = ? ORDER BY name').bind(tripId).all(),
     env.DB.prepare(`SELECT id, date, time, sort, kind, title, detail, place_key, parent_id FROM visits
                      WHERE trip_id = ? AND removed = 0 ORDER BY date, sort, time`).bind(tripId).all(),
@@ -221,6 +228,7 @@ async function tripView(env, tripId, a) {
   ]);
   // A friend allowed only some cities gets only those days, and what happened on them.
   let dayRows = days.results;
+  if (!owner) dayRows = dayRows.filter((d) => !d.draft).map(({ draft, ...d }) => d); // drafts: Leigh only
   if (a.cities) dayRows = dayRows.filter((d) => d.city && a.cities.includes(slug(d.city)));
   const dates = new Set(dayRows.map((d) => d.date));
   const visitRows = visits.results.filter((v) => dates.has(v.date));
@@ -235,7 +243,7 @@ async function tripView(env, tripId, a) {
       travelers: trip.travelers, cover_photo: trip.cover_photo,
     },
     days: dayRows,
-    places: places.results.filter((p) => !a.cities || placeKeys.has(p.key)).map((p) => {
+    places: places.results.filter((p) => owner || placeKeys.has(p.key)).map((p) => { // friends: only places on days they can see
       const o = {
         key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, country: p.country, website: p.website, map_url: p.map_url,
         stars: p.stars, note: p.note, order_this: p.order_this, include_in_guides: p.include_in_guides,
