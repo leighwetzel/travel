@@ -219,6 +219,16 @@ async function tripView(env, tripId, a) {
   let dayRows = days.results;
   if (!owner) dayRows = dayRows.filter((d) => !d.draft).map(({ draft, ...d }) => d); // drafts: Leigh only
   if (a.cities) dayRows = dayRows.filter((d) => d.city && a.cities.includes(slug(d.city)));
+  const tripHead = {
+    id: trip.id, title: trip.title, short_title: trip.short_title, start: trip.start_date, end: trip.end_date,
+    travelers: trip.travelers, cover_photo: trip.cover_photo,
+  };
+  // Before the trip starts (by the clock where it starts), friends get only its route: each day's date and city.
+  if (!owner && trip.start_date > todayIn(days.results[0]?.tz)) {
+    return { viewer: a.role, name: a.who.name, cities: a.cities, route_only: true,
+      trip: { ...tripHead, cover_photo: null }, days: dayRows.map((d) => ({ date: d.date, city: d.city })),
+      places: [], visits: [], moments: [], photos: [], photo_query: '' };
+  }
   const dates = new Set(dayRows.map((d) => d.date));
   const visitRows = visits.results.filter((v) => dates.has(v.date));
   const placeKeys = new Set(visitRows.map((v) => v.place_key).filter(Boolean));
@@ -227,10 +237,7 @@ async function tripView(env, tripId, a) {
     viewer: a.role,
     name: a.who.name,
     cities: a.cities,
-    trip: {
-      id: trip.id, title: trip.title, short_title: trip.short_title, start: trip.start_date, end: trip.end_date,
-      travelers: trip.travelers, cover_photo: trip.cover_photo,
-    },
+    trip: tripHead,
     days: dayRows,
     places: places.results.filter((p) => owner || placeKeys.has(p.key)).map((p) => { // friends: only places on days they can see
       const o = {
@@ -265,8 +272,8 @@ async function tripsList(env, who) {
     env.DB.prepare(`SELECT t.id, t.title, t.short_title, t.start_date, t.end_date, t.cover_photo,
         (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
         FROM trips t ORDER BY t.start_date DESC`).all(),
-    env.DB.prepare('SELECT trip_id, date, city, country, draft FROM days ORDER BY trip_id, date').all(),
-    env.DB.prepare('SELECT trip_id, area, country FROM places WHERE country IS NOT NULL').all(),
+    env.DB.prepare('SELECT trip_id, date, tz, city, country, draft FROM days ORDER BY trip_id, date').all(),
+    env.DB.prepare('SELECT trip_id, key, area, country FROM places').all(),
     // Candidate cover photos: the trip's own, and each place's, best rated first.
     env.DB.prepare(`SELECT p.trip_id, p.country, p.stars, ph.id, ph.taken_local FROM places p
         JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
@@ -290,7 +297,7 @@ async function tripsList(env, who) {
     if (cities) ds = ds.filter((d) => d.city && cities.includes(slug(d.city)));
     const dates = new Set(ds.map((d) => d.date));
     const placeCountry = {};
-    for (const p of places.results) if (p.trip_id === t.id && p.area && !placeCountry[p.area]) placeCountry[p.area] = p.country;
+    for (const p of places.results) if (p.trip_id === t.id && p.area && p.country && !placeCountry[p.area]) placeCountry[p.area] = p.country;
 
     // Countries in the order the trip reaches them; cities in order within each.
     const countries = [];
@@ -302,7 +309,9 @@ async function tripsList(env, who) {
       c.to = d.date;
       if (!c.cities.some((x) => x.name === d.city)) c.cities.push({ name: d.city, slug: slug(d.city) });
     }
-    const seen = (ph) => owner || dates.has((ph.taken_local || '').slice(0, 10));
+    // Friends see no photos of a trip that hasn't started (tripView() sends them only its route).
+    const early = !owner && t.start_date > todayIn(days.results.find((d) => d.trip_id === t.id)?.tz);
+    const seen = (ph) => owner || (!early && dates.has((ph.taken_local || '').slice(0, 10)));
     for (const c of countries) {
       c.photo = covers.results.find((ph) => ph.trip_id === t.id && ph.country === c.country && seen(ph))?.id ?? null;
     }
@@ -312,7 +321,13 @@ async function tripsList(env, who) {
       cover: tc?.id ?? countries.find((c) => c.photo)?.photo ?? null, countries,
     };
     if (row.cover || countries.some((c) => c.photo)) row.photo_query = `t=${await makePhotoToken(env, t.id, owner ? 'owner' : 'viewer')}`;
-    if (owner) row.people = t.people;
+    if (owner) {
+      row.people = t.people;
+      // Every place and every day (but days at sea) should name its country; flag what's missing for Leigh.
+      const missing = [...new Set(countries.filter((c) => !c.country).flatMap((c) => c.cities.map((x) => x.name)))];
+      const places_missing = places.results.filter((p) => p.trip_id === t.id && !p.country).map((p) => p.key);
+      if (missing.length || places_missing.length) row.missing_country = { cities: missing, places: places_missing };
+    }
     out.push(row);
   }
   return out;
@@ -336,6 +351,12 @@ async function checkPhotoToken(env, tripId, token) {
 // ---------------------------------------------------------------- friends: passwords and sign-in
 
 const nameKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Today's date (YYYY-MM-DD) on the clock in an IANA zone; UTC when there's none or it's unknown.
+function todayIn(tz) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC' }).format(new Date()); }
+  catch { return new Date().toISOString().slice(0, 10); }
+}
 
 // Same rule as the page: "New York" -> "new-york", "Reykjavík" -> "reykjavik".
 const slug = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

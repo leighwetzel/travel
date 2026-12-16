@@ -215,6 +215,12 @@ function check(t) {
   for (const d of t.days ?? []) {
     try { new Intl.DateTimeFormat('en-US', { timeZone: d.tz }); } catch { errs.push(`day ${d.date}: unknown time zone ${d.tz}`); }
   }
+  // Every place, and every day but days at sea, names its country (the homepage groups trips by it).
+  const noCountry = [
+    ...(t.days ?? []).filter((d) => d.city && !/^at sea$/i.test(d.city) && !d.country).map((d) => `day ${d.date} (${d.city})`),
+    ...(t.places ?? []).filter((p) => !p.country).map((p) => `place ${p.key}`),
+  ];
+  if (noCountry.length) errs.push(`add a "country" to:\n    ${noCountry.join('\n    ')}`);
   if (errs.length) { console.error('trip.json has problems:\n  ' + errs.join('\n  ')); process.exit(1); }
 }
 
