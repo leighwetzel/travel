@@ -273,7 +273,9 @@ async function tripsList(env, who) {
         (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
         FROM trips t ORDER BY t.start_date DESC`).all(),
     env.DB.prepare('SELECT trip_id, date, tz, city, country, draft FROM days ORDER BY trip_id, date').all(),
-    env.DB.prepare('SELECT trip_id, key, area, country FROM places').all(),
+    // Only places the plan still uses: the loader keeps places dropped from trip.json, and those need no country.
+    env.DB.prepare(`SELECT trip_id, key, area, country FROM places p WHERE EXISTS
+        (SELECT 1 FROM visits v WHERE v.trip_id = p.trip_id AND v.place_key = p.key AND v.removed = 0)`).all(),
     // Candidate cover photos: the trip's own, and each place's, best rated first.
     env.DB.prepare(`SELECT p.trip_id, p.country, p.stars, ph.id, ph.taken_local FROM places p
         JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
