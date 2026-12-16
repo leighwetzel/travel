@@ -43,10 +43,11 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
   the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a
   screenshot taken from a video months later.
-- **Country** is required on every place and on every day except days at sea (Leigh, Dec 16, 2026). It groups
-  trips on the homepage's By place view. `load-trip.mjs` refuses a trip.json that leaves one out and lists
+- **Country** is required on every place and on every day except days at sea (Leigh, Dec 16, 2026). A place on a ship
+  (its cabin, its restaurants) uses `"country": "At sea"`. Country groups trips on the homepage's By place view. `load-trip.mjs` refuses a trip.json that leaves one out and lists
   each. Trips loaded before this rule show Leigh a "Needs a country" tag on the homepage until reloaded.
-- **Before a trip starts**, friends see only its route: each city and its dates. A trip loaded early for that
+- **Before a trip starts**, friends see only its route: each city and its dates. Days at sea show their `short`
+  line there, so name the voyage in it (for example "Fiji Transpacific Cruise"). A trip loaded early for that
   needs only `trip` and `days` (`places`, `items` and `photos` can be empty).
 - **Draft days**: `"draft": true` on a day hides it, and everything on it, from friends until Leigh presses
   Publish on the trip page. It applies only when the day is first loaded.

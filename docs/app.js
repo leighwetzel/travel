@@ -442,7 +442,7 @@ function homeByYear(trips, owner, today) {
 function renderRoute(t, tripStart) {
   const stops = [];
   for (const d of t.days) {
-    const name = d.city || 'At sea';
+    const name = d.city && !/^at sea$/i.test(d.city) ? d.city : (d.short || 'At sea'); // at sea: the voyage's name
     const last = stops[stops.length - 1];
     if (last && last.name === name) last.to = d.date; else stops.push({ name, from: d.date, to: d.date });
   }

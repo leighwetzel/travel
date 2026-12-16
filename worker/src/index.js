@@ -226,7 +226,7 @@ async function tripView(env, tripId, a) {
   // Before the trip starts (by the clock where it starts), friends get only its route: each day's date and city.
   if (!owner && trip.start_date > todayIn(days.results[0]?.tz)) {
     return { viewer: a.role, name: a.who.name, cities: a.cities, route_only: true,
-      trip: { ...tripHead, cover_photo: null }, days: dayRows.map((d) => ({ date: d.date, city: d.city })),
+      trip: { ...tripHead, cover_photo: null }, days: dayRows.map((d) => ({ date: d.date, city: d.city, ...(isSea(d.city) && d.short ? { short: d.short } : {}) })),
       places: [], visits: [], moments: [], photos: [], photo_query: '' };
   }
   const dates = new Set(dayRows.map((d) => d.date));
@@ -351,6 +351,9 @@ async function checkPhotoToken(env, tripId, token) {
 // ---------------------------------------------------------------- friends: passwords and sign-in
 
 const nameKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// A day at sea (or with no city). Its short line names the voyage on the route, e.g. "Fiji Transpacific Cruise".
+const isSea = (city) => !city || /^at sea$/i.test(city);
 
 // Today's date (YYYY-MM-DD) on the clock in an IANA zone; UTC when there's none or it's unknown.
 function todayIn(tz) {
