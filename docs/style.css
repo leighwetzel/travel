@@ -51,28 +51,63 @@ button.primary { background: var(--blue); border-color: var(--blue); color: #fff
 button.danger { color: var(--alert); }
 input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 1px solid var(--input-border); border-radius: var(--r-input); padding: 0 14px; font: 400 18px var(--font); }
 
-/* Layout: day list on the left on wide screens */
+/* Layout: the city list on the left on wide screens */
 .cols { display: flex; gap: 32px; align-items: flex-start; }
-.daynav { display: none; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+/* City list. On a phone it is the whole trip page (and hidden on a city's or day's page). */
+.citynav { display: none; }
+.citynav.root { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.trip-root .city-main { display: none; }
+.citynav a { display: grid; grid-template-columns: 56px minmax(0, 1fr) 20px; gap: 12px; align-items: center; min-height: 64px; padding: 6px 0; text-decoration: none; color: var(--ink); }
+.citynav .thumb { width: 56px; }
+.cn-text { display: flex; flex-direction: column; min-width: 0; }
+.cn-city { font-size: 20px; font-weight: 600; line-height: 1.2; }
+.cn-when { font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chev { font-size: 24px; color: var(--muted); text-align: right; }
+.crumbs.back { margin: 0; }
+.crumbs.back a { min-height: 44px; display: inline-flex; align-items: center; }
+.city-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.city-head h2 { font-size: 28px; font-weight: 750; line-height: 1.15; }
+.city-head span { font-size: 15px; color: var(--muted); }
 @media (min-width: 900px) {
-  .daynav { display: flex; flex-direction: column; gap: 4px; flex: 0 0 250px; position: sticky; top: 12px; }
-  .daynav a { display: block; min-height: 44px; padding: 10px 14px; border-radius: var(--r-btn); text-decoration: none; color: var(--ink); }
-  .daynav a[aria-current="page"] { background: var(--blue-tint); }
-  .daynav .when { font-size: 14px; font-weight: 600; color: var(--muted); }
-  .daynav a[aria-current="page"] .when { color: var(--blue); }
-  .daynav .what { font-size: 17px; margin-top: 2px; }
-  .daynav a[aria-current="page"] .what { font-weight: 750; }
+  .citynav, .citynav.root { display: flex; flex-direction: column; gap: 2px; flex: 0 0 250px; position: sticky; top: 12px; }
+  .trip-root .city-main { display: flex; }
+  .citynav a { display: block; min-height: 44px; padding: 8px 14px; border-radius: var(--r-btn); }
+  .citynav .thumb, .citynav .chev { display: none; }
+  .citynav a[aria-current="page"] { background: var(--blue-tint); }
+  .cn-city { font-size: 17px; }
+  .cn-when { font-size: 14px; }
+  .citynav a[aria-current="page"] .cn-city { font-weight: 750; }
+  .citynav a[aria-current="page"] .cn-when { color: var(--blue); }
+  .crumbs.back { display: none; }
   .trip-head h1 { font-size: 34px; }
   .trip-head { flex-direction: row; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
   .seg { min-width: 380px; }
 }
 
-/* Days list */
-.day-card { display: block; border: 1px solid var(--line); border-radius: var(--r-card); padding: 14px 16px 16px; text-decoration: none; color: var(--ink); }
+/* A city's days: one per row, split by thin lines (Leigh, Dec 16) */
+.city-main { gap: 0; }
+.city-main .city-head { margin-bottom: 12px; }
+.day-card { display: block; border-top: 1px solid var(--line); padding: 16px 0 18px; text-decoration: none; color: var(--ink); }
 .day-card .when { font-size: 15px; color: var(--muted); }
-.day-card h2 { font-size: 22px; font-weight: 750; line-height: 1.2; margin-top: 2px; }
-.day-card .grid { margin-top: 10px; }
+.day-card h2 { font-size: 22px; font-weight: 750; line-height: 1.2; margin-top: 2px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+/* The whole row opens the day: a chevron says so, and on hover the title turns link blue and the photos dim a touch. */
+.day-card .chev { flex: none; font-weight: 400; }
+@media (hover: hover) {
+  .day-card:hover h2, .day-card:hover .chev { color: var(--blue); }
+  .day-card:hover .thumbs img { opacity: .88; }
+}
+.thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.thumbs .tile { aspect-ratio: 1; border-radius: var(--r-input); overflow: hidden; position: relative; background: var(--control); display: block; }
+.thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumbs .tile:nth-child(n+5), .thumbs .more.m6 { display: none; }
+@media (min-width: 900px) {
+  .thumbs { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .thumbs .tile:nth-child(n+5) { display: block; }
+  .thumbs .more.m4 { display: none; }
+  .thumbs .more.m6 { display: flex; }
+}
 
 /* One day */
 .day-head { padding: 4px 0 4px; }
@@ -111,7 +146,7 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .grid button { padding: 0; border: 0; border-radius: var(--r-input); overflow: hidden; aspect-ratio: 1; min-height: 0; background: var(--control); position: relative; }
 .grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.grid .more { position: absolute; inset: 0; background: rgba(43, 43, 43, .55); color: #fff; font-size: 22px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.grid .more, .thumbs .more { position: absolute; inset: 0; background: rgba(43, 43, 43, .55); color: #fff; font-size: 22px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 @media (min-width: 900px) { .grid { gap: 8px; } }
 
