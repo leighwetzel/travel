@@ -250,16 +250,20 @@ function renderFavorites(t) {
 function placeCard(t, pl) {
   const href = withK(`${t.base}/places/${pl.key}`);
   const cover = t.m.coverOf(pl);
-  const stops = pl.kind === 'daytrip' ? t.visits.filter((v) => v.place_key === pl.key).flatMap((v) => t.m.stopsOf.get(v.id) || []) : [];
+  const all = t.visits.filter((v) => v.place_key === pl.key).flatMap(t.m.allPhotos);
+  const photos = cover ? [cover, ...all.filter((p) => p.id !== cover.id)].slice(0, 8) : [];
+  const sub = [pl.type, pl.area].filter(Boolean).join(' · ');
   return `<article class="place-card">
-    ${cover ? `<a class="cover" href="${href}" tabindex="-1" aria-hidden="true"><img src="${photoUrl(cover, 'large')}" alt="" loading="lazy" draggable="false"></a>` : ''}
-    <div class="pc-body"><div class="title-row"><h3><a href="${href}">${esc(pl.name)}</a></h3>${starsHtml(pl.stars)}</div>
-      <div class="detail">${esc([pl.type, pl.area].filter(Boolean).join(' · '))}</div>
-      ${pl.note ? `<p class="note">${esc(pl.note)}</p>` : ''}
-      ${pl.order_this ? `<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>` : ''}
-      ${stops.length ? `<ol class="stops">${stops.map((s, i) => `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${esc(s.title)}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('')}</ol>` : ''}
-      ${pl.kind !== 'daytrip' ? placeLinks(pl) : ''}
-    </div></article>`;
+    <div class="pc-photos">${photos.length ? `<a class="pc-track" href="${href}" tabindex="-1" aria-hidden="true">${photos.map((p) =>
+      `<img src="${photoUrl(p, 'large')}" alt="" loading="lazy" draggable="false">`).join('')}</a>
+      ${photos.length > 1 ? `<button type="button" class="pc-arrow prev" data-act="pcprev" aria-label="Previous photo">‹</button><button type="button" class="pc-arrow next" data-act="pcnext" aria-label="Next photo">›</button>
+      <div class="pc-dots" aria-hidden="true">${photos.map((_, i) => `<span${i ? '' : ' class="on"'}></span>`).join('')}</div>` : ''}`
+      : `<a class="pc-track empty" href="${href}" tabindex="-1" aria-hidden="true"><span>${esc(pl.type || pl.name)}</span></a>`}</div>
+    <h3><a href="${href}">${esc(pl.name)}</a></h3>
+    ${starsHtml(pl.stars)}
+    ${sub ? `<div class="detail">${esc(sub)}</div>` : ''}
+    ${pl.note ? `<p class="pc-note">${esc(pl.note)}</p>` : ''}
+  </article>`;
 }
 
 function renderPlace(t, key) {
@@ -437,6 +441,11 @@ document.addEventListener('click', async (e) => {
     try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { document.getElementById('personMsg').textContent = text; }
     return;
   }
+  if (act === 'pcprev' || act === 'pcnext') {
+    const tr = e.target.closest('.pc-photos').querySelector('.pc-track');
+    tr.scrollBy({ left: (act === 'pcnext' ? 1 : -1) * tr.clientWidth, behavior: 'smooth' });
+    return;
+  }
   if (act === 'delperson' || act === 'delaccess') {
     const b = e.target.closest('[data-act]');
     if (!confirmSoft(b, act === 'delperson' ? 'Tap again to remove' : 'Tap again')) return;
@@ -468,6 +477,14 @@ function confirmSoft(btn, msg) {
   btn.dataset.armed = '1'; btn.textContent = msg;
   return false;
 }
+
+// Favorites cards: keep the dots in step with the swiped photo.
+document.addEventListener('scroll', (e) => {
+  const tr = e.target;
+  if (!(tr instanceof Element) || !tr.classList.contains('pc-track')) return;
+  const i = Math.round(tr.scrollLeft / tr.clientWidth);
+  tr.parentElement.querySelectorAll('.pc-dots span').forEach((d, j) => d.classList.toggle('on', i === j));
+}, true);
 
 document.addEventListener('change', (e) => {
   if (e.target.name === 'trip' && e.target.form?.id === 'addPerson') {
