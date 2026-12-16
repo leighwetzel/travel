@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import exifr from 'exifr';
+import { COUNTRIES, COUNTRY_ALIASES, AT_SEA } from '../docs/countries.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const workerDir = path.resolve(here, '../worker');
@@ -221,6 +222,16 @@ function check(t) {
     ...(t.places ?? []).filter((p) => !p.country).map((p) => `place ${p.key}`),
   ];
   if (noCountry.length) errs.push(`add a "country" to:\n    ${noCountry.join('\n    ')}`);
+  // Countries are spelled one way, from docs/countries.js. Places on a ship may say "At sea".
+  const badCountry = [];
+  const checkCountry = (c, what, sea) => {
+    if (!c || COUNTRIES.includes(c) || (sea && c === AT_SEA)) return;
+    const fix = COUNTRY_ALIASES[c] || COUNTRIES.find((x) => x.toLowerCase() === c.toLowerCase());
+    badCountry.push(`${what}: "${c}"${fix ? ` should be "${fix}"` : ' is not in docs/countries.js (add it under its region)'}`);
+  };
+  for (const d of t.days ?? []) checkCountry(d.country, `day ${d.date}`, false);
+  for (const p of t.places ?? []) checkCountry(p.country, `place ${p.key}`, true);
+  if (badCountry.length) errs.push(`country names must match docs/countries.js:\n    ${badCountry.join('\n    ')}`);
   if (errs.length) { console.error('trip.json has problems:\n  ' + errs.join('\n  ')); process.exit(1); }
 }
 

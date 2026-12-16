@@ -11,6 +11,7 @@
 //   /<trip>/<city>/...         the same pages, cut down to one city's days (e.g. /iceland-2023/new-york)
 // Friends sign in once per device with the name and password Leigh gave them.
 import { API } from './config.js';
+import { REGIONS } from './countries.js';
 
 const FAVORITES = 'Favorites'; // tab name, Leigh's pick (Dec 15, 2026)
 const OWNER_KEY = 'travel.ownerKey';
@@ -149,7 +150,7 @@ function tripHeader(t) {
   const days = tr.days.length;
   // No Favorites tab: each city links to its own page, with favorites from every trip (Leigh, Dec 16).
   return `<header class="trip-head">
-    <div><h1>${esc(tr.trip.title)}</h1>
+    <div><h1><a class="trip-title" href="${withK(scoped ? t.base : `/${tr.trip.id}`)}">${esc(tr.trip.title)}</a></h1>
       <div class="trip-meta"><span class="tag">${MON[p.m - 1]} ${p.y}</span>${days} day${days === 1 ? '' : 's'}</div></div>
   </header>${draftBar(t)}`;
 }
@@ -240,7 +241,7 @@ function renderDays(t) {
   const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
   const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">‹ ${esc(state.trip.trip.title)}</a></nav>`}
     <div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><span>${runMeta({ ...run, days })}</span></div>
-    ${favLink(run.city)}
+    ${favLink(run)}
     ${days.map((d) => dayCard(t, d)).join('')}
     ${scoped ? '' : cityPager(run)}`;
   const nav = scoped ? '' : cityNav(t, run, root);
@@ -380,24 +381,30 @@ function renderPlace(t, key) {
 
 // Favorites from every trip this person can see (GET /favorites). Kept for whoever is signed in now: a new
 // owner key or a friend signing in or out loads them again. A failed load isn't kept, so the next try retries.
-let favsCache = { who: null, p: null };
+// They're loaded again after an hour, long before their photo links expire (12 hours), and so new stars show.
+const FAVS_MAX_AGE = 60 * 60 * 1000;
+let favsCache = { who: null, p: null, at: 0 };
 function loadFavs() {
   const who = ownerKey() || viewer()?.token || '';
-  if (favsCache.who !== who || !favsCache.p) {
+  if (favsCache.who !== who || !favsCache.p || Date.now() - favsCache.at > FAVS_MAX_AGE) {
     const p = api('/favorites').catch((e) => { if (favsCache.p === p) favsCache.p = null; throw e; });
-    favsCache = { who, p };
+    favsCache = { who, p, at: Date.now() };
   }
   return favsCache.p;
 }
 const KINDS = [['Restaurants', ['eat']], ['Things to Do', ['do', 'daytrip']], ['Hotels', ['stay']]]; // Leigh's names and order
-const cityUrl = (p) => `/countries/${slug(p.country)}/${slug(p.city)}`;
-const favsIn = (city) => (state.favs?.places || []).filter((p) => p.country && p.city && slug(p.city) === slug(city));
+// A city is its country and its name together: Sydney, Australia and Sydney, Nova Scotia are two cities.
+const cityUrl = (country, city) => `/countries/${slug(country)}/${slug(city)}`;
+const sameCity = (x, country, city) => x.country && x.city && slug(x.country) === slug(country) && slug(x.city) === slug(city);
+const favsIn = (country, city) => (state.favs?.places || []).filter((p) => sameCity(p, country, city));
+const runCountry = (r) => r.days.find((d) => d.country)?.country || null;
 
-// "Our 7 favorites in Reykjavík ›" on a city's days: favorites from every trip, not just this one.
-function favLink(city) {
-  const fs = city ? favsIn(city) : [];
+// "Our 7 favorites in Reykjavík ›" on a stay page: favorites from every trip, not just this one.
+function favLink(run) {
+  const country = runCountry(run);
+  const fs = country && run.city ? favsIn(country, run.city) : [];
   if (!fs.length) return '';
-  return `<p class="fav-link"><a href="${withK(cityUrl(fs[0]))}">Our ${fs.length === 1 ? 'favorite' : `${fs.length} favorites`} in ${esc(city)} ›</a></p>`;
+  return `<p class="fav-link"><a href="${withK(cityUrl(country, run.city))}">Our ${fs.length === 1 ? 'favorite' : `${fs.length} favorites`} in ${esc(run.city)} ›</a></p>`;
 }
 
 function favCard(p, sub) {
@@ -426,26 +433,30 @@ async function renderPlaces(countrySlug, citySlug) {
     if (!ownerKey()) localStorage.removeItem(VIEWER);
     return renderSignIn();
   }
+  // What we know about this country: the stays (every trip that came here) and the favorites.
+  const staysHere = (state.favs.stays || []).filter((x) => x.country && slug(x.country) === countrySlug && (!citySlug || slug(x.city) === citySlug));
   const inCountry = state.favs.places.filter((p) => p.country && slug(p.country) === countrySlug);
   const fs = citySlug ? inCountry.filter((p) => slug(p.city) === citySlug) : inCountry;
-  if (!fs.length) return renderMissing('No favorites there yet.');
-  const country = fs[0].country, city = citySlug ? fs[0].city : null;
+  if (!fs.length && !staysHere.length) return renderMissing('We haven’t been there yet.');
+  const any = fs[0] || staysHere[0];
+  const country = any.country, city = citySlug ? any.city : null;
   const tripIds = [...new Set(fs.map((p) => p.trip))];
-  const n = `${fs.length} favorite${fs.length === 1 ? '' : 's'} from ${tripIds.length} trip${tripIds.length === 1 ? '' : 's'}. Rated 4 stars and up.`;
+  const n = fs.length ? `${fs.length} favorite${fs.length === 1 ? '' : 's'} from ${tripIds.length} trip${tripIds.length === 1 ? '' : 's'}. Rated 4 stars and up.`
+    : 'No favorites here yet.';
   let head;
   if (city) {
     // Pills: one per trip that came here, showing the trip's name and opening its first stay page (Leigh, Dec 16).
-    const stays = (state.favs.stays || []).filter((x) => slug(x.city) === citySlug && (!x.country || slug(x.country) === countrySlug));
-    const pills = [...new Set(stays.map((x) => x.trip))].map((id) =>
+    const pills = [...new Set(staysHere.map((x) => x.trip))].map((id) =>
       `<a class="pill" href="${withK(`/${id}/${citySlug}`)}">${esc(state.favs.trips[id].title)}</a>`).join('');
     head = `<nav class="crumbs" aria-label="Where"><a href="${withK(`/countries/${countrySlug}`)}">${esc(country)}</a></nav>
       <h1 class="place-h1">${esc(city)}</h1><div class="trip-pills">${pills}</div><p class="detail">${n}</p>`;
   } else {
-    const cities = [...new Map(fs.map((p) => [slug(p.city), p])).values()];
+    // Every city we stayed in, in the order we first came, with how many favorites each has.
+    const cities = [...new Map([...staysHere, ...fs].filter((x) => x.city).map((x) => [slug(x.city), x.city])).values()];
     head = `<h1 class="place-h1">${esc(country)}</h1><p class="detail">${n}</p>
       <nav class="city-links" aria-label="Cities">${cities.map((c) => {
-        const k = favsIn(c.city).length;
-        return `<a href="${withK(cityUrl(c))}"><span>${esc(c.city)}</span><span class="muted">${k} favorite${k === 1 ? '' : 's'} ›</span></a>`;
+        const k = favsIn(country, c).length;
+        return `<a href="${withK(cityUrl(country, c))}"><span>${esc(c)}</span><span class="muted">${k ? `${k} favorite${k === 1 ? '' : 's'}` : 'No favorites yet'} ›</span></a>`;
       }).join('')}</nav>`;
   }
   const sub = (p) => [p.type, city ? (p.area !== p.city ? p.area : '') : p.city].filter(Boolean).join(' · ');
@@ -464,18 +475,7 @@ function foot() {
 
 // ---------------------------------------------------------------- home: By place (default) and By year
 
-// Countries group under these headings, in this order. A country not listed goes under "Elsewhere".
-const REGIONS = [
-  ['Europe', ['Austria', 'Belgium', 'Croatia', 'Czechia', 'Denmark', 'England', 'Finland', 'France', 'Germany', 'Greece', 'Hungary',
-    'Iceland', 'Ireland', 'Italy', 'Malta', 'Monaco', 'Netherlands', 'Norway', 'Poland', 'Portugal', 'Scotland', 'Spain', 'Sweden',
-    'Switzerland', 'United Kingdom', 'Wales']],
-  ['North America', ['Bahamas', 'Belize', 'Canada', 'Costa Rica', 'Greenland', 'Mexico', 'United States']],
-  ['South America', ['Argentina', 'Brazil', 'Chile', 'Colombia', 'Ecuador', 'Peru', 'Uruguay']],
-  ['Asia', ['Cambodia', 'China', 'Hong Kong', 'India', 'Indonesia', 'Japan', 'Malaysia', 'Philippines', 'Singapore', 'South Korea',
-    'Taiwan', 'Thailand', 'Vietnam']],
-  ['Africa & Middle East', ['Egypt', 'Israel', 'Jordan', 'Kenya', 'Morocco', 'South Africa', 'Tanzania', 'Turkey', 'United Arab Emirates']],
-  ['Oceania', ['Australia', 'Fiji', 'French Polynesia', 'New Zealand']],
-];
+// Countries group under the headings in countries.js. A country not listed goes under "Elsewhere".
 const regionOf = (country) => REGIONS.find(([, cs]) => cs.includes(country))?.[0] || 'Elsewhere';
 
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };

@@ -46,6 +46,9 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
 - **Country** is required on every place and on every day except days at sea (Leigh, Dec 16, 2026). A place on a ship
   (its cabin, its restaurants) uses `"country": "At sea"`. Country groups trips on the homepage's By place view. `load-trip.mjs` refuses a trip.json that leaves one out and lists
   each. Trips loaded before this rule show Leigh a "Needs a country" tag on the homepage until reloaded.
+- **Country names** are spelled one way: exactly as in `docs/countries.js` ("United States", never "USA").
+  `load-trip.mjs` refuses any other spelling and names the right one. A country we haven't been to yet: add it
+  under its region in that file. City and country pages use the day's country; the place's is the fallback.
 - **Before a trip starts**, friends see only its route: each city and its dates. Days at sea show their `short`
   line there, so name the voyage in it (for example "Fiji Transpacific Cruise"). A trip loaded early for that
   needs only `trip` and `days` (`places`, `items` and `photos` can be empty).

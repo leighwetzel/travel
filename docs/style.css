@@ -271,3 +271,5 @@ button.small { white-space: nowrap; }
 .fav-link a { min-height: 44px; display: inline-flex; align-items: center; }
 .places-page .place-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
 @media (min-width: 900px) { .places-page .place-list { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 20px; } }
+.trip-head h1 a.trip-title { color: inherit; text-decoration: none; } /* the trip name leads back to the trip page */
+.trip-head h1 a.trip-title:hover { text-decoration: underline; text-decoration-thickness: 2px; }

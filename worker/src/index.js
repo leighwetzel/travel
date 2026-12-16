@@ -214,7 +214,7 @@ async function tripView(env, tripId, a) {
   const owner = a.role === 'owner';
   const [trip, days, places, visits, moments, photos] = await Promise.all([
     env.DB.prepare('SELECT * FROM trips WHERE id = ?').bind(tripId).first(),
-    env.DB.prepare('SELECT date, tz, city, title, short, draft FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
+    env.DB.prepare('SELECT date, tz, city, country, title, short, draft FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
     env.DB.prepare('SELECT * FROM places WHERE trip_id = ? ORDER BY name').bind(tripId).all(),
     env.DB.prepare(`SELECT id, date, time, sort, kind, title, detail, place_key, parent_id FROM visits
                      WHERE trip_id = ? AND removed = 0 ORDER BY date, sort, time`).bind(tripId).all(),
@@ -352,7 +352,7 @@ async function favorites(env, who) {
   const [trips, rows, access, shots, days] = await Promise.all([
     env.DB.prepare('SELECT id, title, short_title, start_date FROM trips').all(),
     env.DB.prepare(`SELECT p.trip_id, p.key, p.name, p.kind, p.type, p.area, p.country, p.website, p.map_url, p.stars,
-        p.include_in_guides, p.cover_photo, d.date, d.tz, d.city, d.draft, ph.taken_local AS cover_taken
+        p.include_in_guides, p.cover_photo, d.date, d.tz, d.city, d.country AS day_country, d.draft, ph.taken_local AS cover_taken
         FROM places p JOIN visits v ON v.trip_id = p.trip_id AND v.place_key = p.key AND v.removed = 0
         JOIN days d ON d.trip_id = v.trip_id AND d.date = v.date
         LEFT JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
@@ -388,7 +388,9 @@ async function favorites(env, who) {
   const cover = (r) => r.cover_photo && r.cover_taken !== null && ok(r.trip_id, r.cover_taken) ? r.cover_photo
     : shots.results.find((ph) => ph.trip_id === r.trip_id && ph.place_key === r.key && ok(r.trip_id, ph.taken_local))?.id ?? null;
   const places = [...seen.values()].map((r) => ({
-    trip: r.trip_id, key: r.key, name: r.name, kind: r.kind, type: r.type, area: r.area, country: r.country,
+    // A favorite's city and country are the day's it was visited (a day trip counts where we stayed), so city
+    // pages, stays and the trip page all agree. The place's own country is the fallback.
+    trip: r.trip_id, key: r.key, name: r.name, kind: r.kind, type: r.type, area: r.area, country: r.day_country || r.country,
     city: r.city, date: r.date, stars: r.stars,
     cover: cover(r),
   }));
