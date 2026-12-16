@@ -36,7 +36,7 @@ async function api(path, opts = {}) {
   return body;
 }
 
-const slug = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -378,12 +378,20 @@ function renderPlace(t, key) {
 
 // ---------------------------------------------------------------- city and country pages
 
-// Favorites from every trip this person can see (GET /favorites), loaded once per page load.
-let favsP = null;
-const loadFavs = () => (favsP ??= api('/favorites').catch(() => null));
+// Favorites from every trip this person can see (GET /favorites). Kept for whoever is signed in now: a new
+// owner key or a friend signing in or out loads them again. A failed load isn't kept, so the next try retries.
+let favsCache = { who: null, p: null };
+function loadFavs() {
+  const who = ownerKey() || viewer()?.token || '';
+  if (favsCache.who !== who || !favsCache.p) {
+    const p = api('/favorites').catch((e) => { if (favsCache.p === p) favsCache.p = null; throw e; });
+    favsCache = { who, p };
+  }
+  return favsCache.p;
+}
 const KINDS = [['Restaurants', ['eat']], ['Things to Do', ['do', 'daytrip']], ['Hotels', ['stay']]]; // Leigh's names and order
 const cityUrl = (p) => `/countries/${slug(p.country)}/${slug(p.city)}`;
-const favsIn = (city) => (state.favs?.places || []).filter((p) => slug(p.city) === slug(city));
+const favsIn = (city) => (state.favs?.places || []).filter((p) => p.country && p.city && slug(p.city) === slug(city));
 
 // "Our 7 favorites in Reykjavík ›" on a city's days: favorites from every trip, not just this one.
 function favLink(city) {
@@ -413,9 +421,12 @@ function favSections(fs, sub) {
 }
 
 async function renderPlaces(countrySlug, citySlug) {
-  state.favs = await loadFavs();
-  if (!state.favs) return renderSignIn();
-  const inCountry = state.favs.places.filter((p) => slug(p.country || '') === countrySlug);
+  try { state.favs = await loadFavs(); } catch (e) {
+    if (e.status !== 401) return renderError(e);
+    if (!ownerKey()) localStorage.removeItem(VIEWER);
+    return renderSignIn();
+  }
+  const inCountry = state.favs.places.filter((p) => p.country && slug(p.country) === countrySlug);
   const fs = citySlug ? inCountry.filter((p) => slug(p.city) === citySlug) : inCountry;
   if (!fs.length) return renderMissing('No favorites there yet.');
   const country = fs[0].country, city = citySlug ? fs[0].city : null;
@@ -423,8 +434,12 @@ async function renderPlaces(countrySlug, citySlug) {
   const n = `${fs.length} favorite${fs.length === 1 ? '' : 's'} from ${tripIds.length} trip${tripIds.length === 1 ? '' : 's'}. Rated 4 stars and up.`;
   let head;
   if (city) {
-    // Pills: the trips we were here, each opening its days in this city.
-    const pills = tripIds.map((id) => `<a class="pill" href="${withK(`/${id}/${citySlug}`)}">${esc(state.favs.trips[id].title)}</a>`).join('');
+    // Pills: each stay here, with its dates, opening that stay's page. A trip that starts and ends in
+    // Paris has two.
+    const stays = (state.favs.stays || []).filter((x) => slug(x.city) === citySlug && (!x.country || slug(x.country) === countrySlug));
+    const stayCount = (trip) => stays.filter((x) => x.trip === trip).length;
+    const pills = stays.map((x) => `<a class="pill" href="${withK(`/${x.trip}/${citySlug}${stayCount(x.trip) > 1 ? `?from=${x.from}` : ''}`)}">${
+      esc(state.favs.trips[x.trip].title)} · ${dateRange(x.from, x.to, false)}</a>`).join('');
     head = `<nav class="crumbs" aria-label="Where"><a href="${withK(`/countries/${countrySlug}`)}">${esc(country)}</a></nav>
       <h1 class="place-h1">${esc(city)}</h1><div class="trip-pills">${pills}</div><p class="detail">${n}</p>`;
   } else {
@@ -760,7 +775,7 @@ document.addEventListener('click', async (e) => {
     history.pushState(null, '', '/'); route();
     return;
   }
-  if (act === 'forget') { localStorage.removeItem(OWNER_KEY); route(); return; }
+  if (act === 'forget') { localStorage.removeItem(OWNER_KEY); state.trip = null; state.tripId = null; route(); return; }
   // Internal links: no full reload.
   const a = e.target.closest('a[href^="/"]');
   if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && a.target !== '_blank') {
@@ -864,7 +879,8 @@ async function route() {
     state.tripId = tripId; state.trip = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
-      const [trip, favs] = await Promise.all([api(`/trips/${encodeURIComponent(tripId)}`), loadFavs()]);
+      // The trip page still works without favorites (its "Our favorites in …" links are left out).
+      const [trip, favs] = await Promise.all([api(`/trips/${encodeURIComponent(tripId)}`), loadFavs().catch(() => null)]);
       state.trip = model(trip); state.favs = favs;
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
   }

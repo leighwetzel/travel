@@ -349,7 +349,7 @@ async function tripsList(env, who) {
 // and the same place fields (never private_note).
 async function favorites(env, who) {
   const owner = who.role !== 'viewer';
-  const [trips, rows, access, shots] = await Promise.all([
+  const [trips, rows, access, shots, days] = await Promise.all([
     env.DB.prepare('SELECT id, title, short_title, start_date FROM trips').all(),
     env.DB.prepare(`SELECT p.trip_id, p.key, p.name, p.kind, p.type, p.area, p.country, p.website, p.map_url, p.stars,
         p.include_in_guides, p.cover_photo, d.date, d.tz, d.city, d.draft, ph.taken_local AS cover_taken
@@ -364,6 +364,7 @@ async function favorites(env, who) {
     env.DB.prepare(`SELECT v.trip_id, v.place_key, ph.id, ph.taken_local FROM photos ph
         JOIN visits v ON v.trip_id = ph.trip_id AND v.id = ph.visit_id AND v.removed = 0
         WHERE ph.complete = 1 AND ph.hidden = 0 AND v.place_key IS NOT NULL ORDER BY ph.taken_local`).all(),
+    env.DB.prepare('SELECT trip_id, date, tz, city, country, draft FROM days ORDER BY trip_id, date').all(),
   ]);
   const tripOf = new Map(trips.results.map((t) => [t.id, t]));
   const allowed = (r) => {
@@ -391,13 +392,24 @@ async function favorites(env, who) {
     city: r.city, date: r.date, stars: r.stars,
     cover: cover(r),
   }));
-  const ids = [...new Set(places.map((p) => p.trip))];
+  // Each trip's stays: runs of days in one city, from the days this person can see, the same runs the trip
+  // page makes. A city page links to each stay with its dates (?from=<first day>), so a trip that starts and
+  // ends in Paris shows two.
+  const stays = [];
+  let last = null;
+  for (const d of days.results) {
+    if (!tripOf.has(d.trip_id) || !allowed(d)) continue;
+    if (last && last.trip === d.trip_id && last.city === (d.city || '')) { last.to = d.date; continue; }
+    last = { trip: d.trip_id, city: d.city || '', country: d.country || null, from: d.date, to: d.date };
+    stays.push(last);
+  }
+  const ids = [...new Set([...places.map((p) => p.trip), ...stays.map((x) => x.trip)])];
   const tripsOut = {};
   for (const id of ids) {
     const t = tripOf.get(id);
     tripsOut[id] = { title: t.short_title || t.title, photo_query: `t=${await makePhotoToken(env, id, owner ? 'owner' : 'viewer')}` };
   }
-  return { places, trips: tripsOut };
+  return { places, stays: stays.filter((x) => !isSea(x.city)), trips: tripsOut };
 }
 
 // ---------------------------------------------------------------- photo tokens
