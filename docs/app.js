@@ -302,7 +302,7 @@ function renderMissing(msg) {
 
 function foot() {
   const v = !ownerKey() && viewer();
-  return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
+  return `<footer class="foot">Leigh &amp; Brian’s Trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
 }
 
 // ---------------------------------------------------------------- home: By place (default) and By year
