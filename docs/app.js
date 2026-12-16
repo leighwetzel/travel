@@ -1,7 +1,8 @@
 // travel.xoleigh.com: read-only trip scrapbook (milestone 1).
 // Pages (GitHub Pages serves 404.html for every path below, so the router reads location.pathname):
 //   /                          your trips, or sign-in
-//   /owner                     owner key: lets Leigh see every trip and choose who sees each
+//   /owner                     owner key: lets Leigh see every trip
+//   /people                    owner: who can sign in, and which trips or cities each can see
 //   /<trip>                    As it happened: the days
 //   /<trip>/days/<YYYY-MM-DD>  one day
 //   /<trip>/places             Favorites: places rated 4 stars and up
@@ -152,41 +153,7 @@ function tripHeader(t, tab) {
 }
 
 function ownerBar(t) {
-  const where = t.city ? `the ${esc(t.city)} days` : 'this trip';
-  const people = state.people ?? [];
-  const here = people.filter((p) => p.city === (t.city ? slug(t.city) : ''));
-  const elsewhere = people.filter((p) => p.city !== (t.city ? slug(t.city) : ''));
-  const cityName = (c) => state.trip.days.find((d) => d.city && slug(d.city) === c)?.city || c;
-  return `<section class="owner-bar" aria-label="Who can see this">
-    <div><b>Only you see this view.</b> People you add sign in with their name and password and see ${where}, except private notes and “Not rated yet.”</div>
-    ${state.people == null ? '<div class="detail">Loading people…</div>' : `<ul class="people">${here.map((p) => `<li><span>${esc(p.name)}</span>
-      <button type="button" class="danger small" data-act="remove" data-id="${esc(p.id)}" data-city="${esc(p.city)}">Remove</button></li>`).join('')
-      || `<li class="detail">Nobody yet.</li>`}</ul>`}
-    ${elsewhere.length ? `<div class="detail">Also: ${elsewhere.map((p) => `${esc(p.name)} (${p.city ? esc(cityName(p.city)) : 'whole trip'})`).join(', ')}</div>` : ''}
-    <form id="addPerson" class="row" autocomplete="off">
-      <input name="name" placeholder="Name" aria-label="Name" required maxlength="60">
-      <input name="password" placeholder="Password" aria-label="Password" maxlength="100">
-      <button type="submit" class="primary">Add</button>
-    </form>
-    <div class="row"><button type="button" data-act="copy">Copy link</button><span class="detail" id="personMsg" role="status"></span></div>
-    <code id="shareLink" hidden>${esc(location.origin + t.base)}</code>
-    ${cityLinks(t)}
-  </section>`;
-}
-
-async function loadPeople() {
-  try { state.people = (await api(`/trips/${state.tripId}/people`)).people; } catch { state.people = []; }
-  if (state.trip) route();
-}
-
-// Owner-only: open the trip at one city, so Copy link copies that city's link. Same key as the whole trip.
-function cityLinks(t) {
-  const all = state.trip.days.map((d) => d.city).filter((c) => c && c !== 'At sea');
-  const cities = [...new Set(all)];
-  if (cities.length < 2) return '';
-  const id = state.trip.trip.id;
-  return `<div class="cities"><span>Show one city:</span> ${t.city ? `<a href="/${id}">Whole trip</a>` : ''}
-    ${cities.filter((c) => c !== t.city).map((c) => `<a href="/${id}/${slug(c)}">${esc(c)}</a>`).join('')}</div>`;
+  return `<p class="owner-note">Only you see this view. <a href="/people">People</a> sets who else can.</p>`;
 }
 
 function dayNav(t, current) {
@@ -323,7 +290,7 @@ function renderMissing(msg) {
 
 function foot() {
   const v = !ownerKey() && viewer();
-  return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
+  return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
 }
 
 async function renderHome() {
@@ -336,6 +303,41 @@ async function renderHome() {
       <div class="when">${owner ? (tr.people ? `${tr.people} ${tr.people === 1 ? 'person' : 'people'} can see this` : 'Only you') : esc(tr.start_date.slice(0, 4))}</div><h2>${esc(tr.short_title || tr.title)}</h2><div class="detail">${esc(tr.title)}</div></a>`).join('') || `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`}</div>${foot()}</div>`);
   } catch (e) { if (e.status === 401 && !ownerKey()) { localStorage.removeItem(VIEWER); return renderSignIn(); } renderError(e); }
 }
+
+async function renderPeople(data) {
+  if (!ownerKey()) return renderMissing('Only Leigh can see this page.');
+  if (!data) {
+    shell('<div class="wrap"><p class="loading">Loading…</p></div>');
+    try { data = await api('/people'); } catch (e) { return renderError(e); }
+  }
+  state.peopleData = data;
+  const tripName = (id) => id === '*' ? 'All trips, including future ones' : data.trips.find((t) => t.id === id)?.title || id;
+  const cityName = (id, c) => data.trips.find((t) => t.id === id)?.cities.find((x) => x.slug === c)?.name || c;
+  const rows = data.people.map((p) => `<article class="person">
+    <div class="title-row"><h3>${esc(p.name)}</h3>
+      <button type="button" class="danger small" data-act="delperson" data-id="${esc(p.id)}">Remove</button></div>
+    <ul class="access">${p.access.map((a) => `<li><span>${esc(tripName(a.trip))}${a.city ? ` · ${esc(cityName(a.trip, a.city))} only` : ''}</span>
+      <button type="button" class="small" data-act="delaccess" data-id="${esc(p.id)}" data-trip="${esc(a.trip)}" data-city="${esc(a.city)}" aria-label="Take away ${esc(tripName(a.trip))}">Take away</button></li>`).join('')
+      || '<li class="detail">No trips. They can sign in but see nothing.</li>'}</ul></article>`).join('');
+  const t0 = data.trips[0];
+  shell(`<div class="wrap"><header class="trip-head"><h1>People</h1></header><div class="main" style="max-width:640px">
+    <p class="detail">People sign in at travel.xoleigh.com with their name and password, and see what’s listed under them. Pick a trip instead of “All trips” to share one trip, or one city of it.</p>
+    <form id="addPerson" class="add-person" autocomplete="off">
+      <h2 class="section-h">Add someone, or give them another trip</h2>
+      <input name="name" placeholder="Name" aria-label="Name" required maxlength="60">
+      <input name="password" placeholder="Password (leave blank to keep theirs)" aria-label="Password" maxlength="100">
+      <select name="trip" aria-label="Trip"><option value="*">All trips, including future ones</option>${data.trips.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select>
+      <select name="city" aria-label="City" hidden>${cityOptions(t0)}</select>
+      <button type="submit" class="primary">Add</button>
+      <p class="detail" id="personMsg" role="status"></p>
+    </form>
+    <h2 class="section-h">Who can sign in</h2>
+    ${rows || '<p class="empty">Nobody yet.</p>'}
+  </div>${foot()}</div>`);
+  document.title = 'People · Travel';
+}
+
+const cityOptions = (t) => `<option value="">Whole trip</option>${(t?.cities || []).map((c) => `<option value="${esc(c.slug)}">${esc(c.name)} only</option>`).join('')}`;
 
 function renderOwner() {
   const has = !!ownerKey();
@@ -435,11 +437,12 @@ document.addEventListener('click', async (e) => {
     try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { document.getElementById('personMsg').textContent = text; }
     return;
   }
-  if (act === 'remove') {
+  if (act === 'delperson' || act === 'delaccess') {
     const b = e.target.closest('[data-act]');
-    if (!confirmSoft(b, 'Tap again to remove')) return;
-    const r = await api(`/trips/${state.tripId}/people/${encodeURIComponent(b.dataset.id)}?city=${encodeURIComponent(b.dataset.city)}`, { method: 'DELETE' });
-    state.people = r.people; route();
+    if (!confirmSoft(b, act === 'delperson' ? 'Tap again to remove' : 'Tap again')) return;
+    const path = act === 'delperson' ? `/people/${encodeURIComponent(b.dataset.id)}`
+      : `/people/${encodeURIComponent(b.dataset.id)}/access?trip=${encodeURIComponent(b.dataset.trip)}&city=${encodeURIComponent(b.dataset.city)}`;
+    renderPeople(await api(path, { method: 'DELETE' }));
     return;
   }
   if (act === 'signout') {
@@ -466,6 +469,14 @@ function confirmSoft(btn, msg) {
   return false;
 }
 
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'trip' && e.target.form?.id === 'addPerson') {
+    const c = e.target.form.city;
+    c.innerHTML = cityOptions(state.peopleData.trips.find((t) => t.id === e.target.value));
+    c.hidden = e.target.value === '*';
+  }
+});
+
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'signIn') {
     e.preventDefault();
@@ -484,11 +495,11 @@ document.addEventListener('submit', async (e) => {
   if (e.target.id === 'addPerson') {
     e.preventDefault();
     const f = e.target;
-    const t = state.view;
     try {
-      const r = await api(`/trips/${state.tripId}/people`, { method: 'POST', json: { name: f.name.value, password: f.password.value, city: t?.city || '' } });
-      state.people = r.people; route();
-      document.getElementById('personMsg').textContent = `Added. Send them the link and their password.`;
+      const name = f.name.value.trim();
+      const r = await api('/people', { method: 'POST', json: { name, password: f.password.value, trip: f.trip.value, city: f.city.value } });
+      renderPeople(r);
+      document.getElementById('personMsg').textContent = `Added ${name}. Send them travel.xoleigh.com and their password.`;
     } catch (err) { document.getElementById('personMsg').textContent = err.message; }
     return;
   }
@@ -530,15 +541,15 @@ async function route() {
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (!parts.length) return renderHome();
   if (parts[0] === 'owner') return renderOwner();
+  if (parts[0] === 'people') return renderPeople();
 
   const tripId = parts[0];
   if (state.tripId !== tripId || !state.trip) {
-    state.tripId = tripId; state.trip = null; state.people = null;
+    state.tripId = tripId; state.trip = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
       state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
-    if (state.trip.viewer === 'owner') loadPeople();
   }
   let city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
   if (!city && state.trip.cities?.length === 1) city = state.trip.cities[0]; // a friend allowed one city

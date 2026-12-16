@@ -59,9 +59,11 @@ async function route(request, env, url) {
     const who = await person(request, env);
     if (!who) throw new HttpError(401, 'Sign in');
     if (who.role === 'viewer') {
-      const { results } = await env.DB.prepare(
-        `SELECT DISTINCT t.id, t.title, t.short_title, t.start_date, t.end_date FROM trips t
-           JOIN viewer_access a ON a.trip_id = t.id WHERE a.person_id = ? ORDER BY t.start_date DESC`).bind(who.id).all();
+      const { results } = await env.DB.prepare(who.all_trips
+        ? 'SELECT id, title, short_title, start_date, end_date FROM trips ORDER BY start_date DESC'
+        : `SELECT DISTINCT t.id, t.title, t.short_title, t.start_date, t.end_date FROM trips t
+           JOIN viewer_access a ON a.trip_id = t.id WHERE a.person_id = ? ORDER BY t.start_date DESC`)
+        .bind(...(who.all_trips ? [] : [who.id])).all();
       return json({ trips: results });
     }
     const { results } = await env.DB.prepare(
@@ -75,6 +77,42 @@ async function route(request, env, url) {
   if (m === 'GET' && parts[0] === 'trips' && parts.length === 2) {
     const a = await access(request, env, url, parts[1]);
     return json(await tripView(env, parts[1], a), 200, { 'Cache-Control': 'no-store' });
+  }
+
+  // Owner: everyone who can sign in, and what each can see.
+  //   GET /people · POST /people {name, password?, trip, city?} · DELETE /people/:id (removes the person)
+  //   DELETE /people/:id/access?trip=&city= (removes one trip or city)
+  if (parts[0] === 'people') {
+    await requireOwner(request, env);
+    if (m === 'GET' && parts.length === 1) return json(await peopleList(env));
+    if (m === 'POST' && parts.length === 1) {
+      const body = await request.json().catch(() => ({}));
+      if (body.trip === '*') {
+        await addViewer(env, null, body);
+      } else {
+        const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(String(body.trip || '')).first();
+        if (!trip) throw new HttpError(400, 'Pick a trip.');
+        await addViewer(env, trip.id, body);
+      }
+      return json(await peopleList(env));
+    }
+    if (m === 'DELETE' && parts.length === 2) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM viewer_sessions WHERE person_id = ?').bind(parts[1]),
+        env.DB.prepare('DELETE FROM viewer_access WHERE person_id = ?').bind(parts[1]),
+        env.DB.prepare(`DELETE FROM people WHERE id = ? AND role = 'viewer'`).bind(parts[1]),
+      ]);
+      return json(await peopleList(env));
+    }
+    if (m === 'DELETE' && parts.length === 3 && parts[2] === 'access' && url.searchParams.get('trip') === '*') {
+      await env.DB.prepare('UPDATE people SET all_trips = 0 WHERE id = ?').bind(parts[1]).run();
+      return json(await peopleList(env));
+    }
+    if (m === 'DELETE' && parts.length === 3 && parts[2] === 'access') {
+      await env.DB.prepare('DELETE FROM viewer_access WHERE person_id = ? AND trip_id = ? AND city = ?')
+        .bind(parts[1], url.searchParams.get('trip') || '', url.searchParams.get('city') || '').run();
+      return json(await peopleList(env));
+    }
   }
 
   // Owner: who can see a trip. GET lists, POST {name, password, city} adds (or updates a password),
@@ -135,6 +173,7 @@ async function access(request, env, url, tripId) {
   }
   const { results } = await env.DB.prepare('SELECT city FROM viewer_access WHERE person_id = ? AND trip_id = ?')
     .bind(who.id, tripId).all();
+  if (trip && who.all_trips) return { role: 'viewer', who, cities: null };
   if (!trip || !results.length) throw new HttpError(404, 'You don’t have access to this trip. Ask Leigh.');
   const cities = results.some((r) => r.city === '') ? null : results.map((r) => r.city);
   return { role: 'viewer', who, cities };
@@ -156,7 +195,7 @@ async function person(request, env) {
     `SELECT id, name, role FROM people WHERE key_hash = ? AND role IN ('owner', 'editor')`).bind(hash).first();
   if (row) return row;
   return await env.DB.prepare(
-    `SELECT p.id, p.name, p.role FROM viewer_sessions s JOIN people p ON p.id = s.person_id
+    `SELECT p.id, p.name, p.role, p.all_trips FROM viewer_sessions s JOIN people p ON p.id = s.person_id
       WHERE s.token_hash = ? AND p.role = 'viewer'`).bind(hash).first() ?? null;
 }
 
@@ -303,8 +342,30 @@ async function addViewer(env, tripId, body) {
       .bind(salt, await hashPassword(password, salt), p.id));
     stmts.push(env.DB.prepare('DELETE FROM viewer_sessions WHERE person_id = ?').bind(p.id));
   }
-  stmts.push(env.DB.prepare('INSERT OR IGNORE INTO viewer_access (person_id, trip_id, city) VALUES (?, ?, ?)').bind(p.id, tripId, city));
+  if (tripId) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO viewer_access (person_id, trip_id, city) VALUES (?, ?, ?)').bind(p.id, tripId, city));
+  else stmts.push(env.DB.prepare('UPDATE people SET all_trips = 1 WHERE id = ?').bind(p.id));
   await env.DB.batch(stmts);
+}
+
+async function peopleList(env) {
+  const [people, access, trips, days] = await Promise.all([
+    env.DB.prepare(`SELECT id, name, all_trips, created_at FROM people WHERE role = 'viewer' ORDER BY name COLLATE NOCASE`).all(),
+    env.DB.prepare('SELECT person_id, trip_id, city FROM viewer_access ORDER BY trip_id, city').all(),
+    env.DB.prepare('SELECT id, title, short_title, start_date FROM trips ORDER BY start_date DESC').all(),
+    env.DB.prepare('SELECT trip_id, city FROM days ORDER BY trip_id, date').all(),
+  ]);
+  return {
+    people: people.results.map((p) => ({ ...p, access: [...(p.all_trips ? [{ trip: '*', city: '' }] : []),
+      ...access.results.filter((a) => a.person_id === p.id).map((a) => ({ trip: a.trip_id, city: a.city }))] })),
+    trips: trips.results.map((t) => {
+      const cities = [];
+      for (const d of days.results) {
+        if (d.trip_id !== t.id || !d.city || d.city === 'At sea') continue;
+        if (!cities.some((c) => c.name === d.city)) cities.push({ slug: slug(d.city), name: d.city });
+      }
+      return { id: t.id, title: t.short_title || t.title, cities };
+    }),
+  };
 }
 
 async function tripPeople(env, tripId) {
