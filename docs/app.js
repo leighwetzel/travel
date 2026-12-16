@@ -434,12 +434,15 @@ async function renderPlaces(countrySlug, citySlug) {
   const n = `${fs.length} favorite${fs.length === 1 ? '' : 's'} from ${tripIds.length} trip${tripIds.length === 1 ? '' : 's'}. Rated 4 stars and up.`;
   let head;
   if (city) {
-    // Pills: each stay here, with its dates, opening that stay's page. A trip that starts and ends in
-    // Paris has two.
+    // Pills: one per trip that came here, opening its first stay page. A trip that passes through twice is
+    // still one trip (Leigh, Dec 16): its pill shows dates only when it has one stay here.
     const stays = (state.favs.stays || []).filter((x) => slug(x.city) === citySlug && (!x.country || slug(x.country) === countrySlug));
-    const stayCount = (trip) => stays.filter((x) => x.trip === trip).length;
-    const pills = stays.map((x) => `<a class="pill" href="${withK(`/${x.trip}/${citySlug}${stayCount(x.trip) > 1 ? `?from=${x.from}` : ''}`)}">${
-      esc(state.favs.trips[x.trip].title)} · ${dateRange(x.from, x.to, false)}</a>`).join('');
+    const trips = [...new Set(stays.map((x) => x.trip))];
+    const pills = trips.map((id) => {
+      const mine = stays.filter((x) => x.trip === id);
+      return `<a class="pill" href="${withK(`/${id}/${citySlug}`)}">${esc(state.favs.trips[id].title)}${
+        mine.length === 1 ? ` · ${dateRange(mine[0].from, mine[0].to, false)}` : ''}</a>`;
+    }).join('');
     head = `<nav class="crumbs" aria-label="Where"><a href="${withK(`/countries/${countrySlug}`)}">${esc(country)}</a></nav>
       <h1 class="place-h1">${esc(city)}</h1><div class="trip-pills">${pills}</div><p class="detail">${n}</p>`;
   } else {

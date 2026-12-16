@@ -14,6 +14,6 @@ apps design system (white, xoleigh blue #2864B4 for links and selected states on
   - **Trip page** `/<trip>`.
   - **Stay page** `/<trip>/<city>?from=<first day>`: one run of days in a city on one trip, with its dates
     (Paris · Nov 3–5). A trip that starts and ends in Paris has two stay pages. Without `?from=` it's the first stay.
-  - **City page** `/countries/<country>/<city>`: one per city, favorites from every trip, a link to each stay.
+  - **City page** `/countries/<country>/<city>`: one per city, favorites from every trip, one link per trip that came here (to its first stay page; Leigh, Dec 16).
   - **Country page** `/countries/<country>`.
 - Check every page at iPhone width (390px) and desktop (1280px) before pushing.
