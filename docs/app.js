@@ -5,7 +5,8 @@
 //   /people                    owner: who can sign in, and which trips or cities each can see
 //   /<trip>                    As it happened: the trip's cities (phone), or cities + the first city's days (wide)
 //   /<trip>/days/<YYYY-MM-DD>  one day
-//   /<trip>/places             Favorites: places rated 4 stars and up
+//   /<trip>/places             places rated 4 stars and up on this trip (no tab links here any more)
+//   /countries/<country>[/<city>]  favorites from every trip: Restaurants, Things to Do, Hotels
 //   /<trip>/places/<key>       one place
 //   /<trip>/<city>/...         the same pages, cut down to one city's days (e.g. /iceland-2023/new-york)
 // Friends sign in once per device with the name and password Leigh gave them.
@@ -141,19 +142,15 @@ function shell(inner) {
   $app.innerHTML = inner;
 }
 
-function tripHeader(t, tab) {
+function tripHeader(t) {
   const scoped = state.trip.cities?.length === 1; // a friend who may see one city
-  const tr = scoped ? t : state.trip; // a city's page keeps the trip's name, dates and tabs
-  const base = t.city ? t.base : `/${tr.trip.id}`; // a city's tabs: its own days and its own Favorites
+  const tr = scoped ? t : state.trip; // a city's page keeps the trip's name and dates
   const p = dateParts(tr.trip.start);
   const days = tr.days.length;
+  // No Favorites tab: each city links to its own page, with favorites from every trip (Leigh, Dec 16).
   return `<header class="trip-head">
     <div><h1>${esc(tr.trip.title)}</h1>
       <div class="trip-meta"><span class="tag">${MON[p.m - 1]} ${p.y}</span>${days} day${days === 1 ? '' : 's'}</div></div>
-    <nav class="seg" aria-label="Trip views">
-      <a href="${withK(base)}" ${tab === 'days' ? 'aria-current="page"' : ''}>As it happened</a>
-      <a href="${withK(`${base}/places`)}" ${tab === 'places' ? 'aria-current="page"' : ''}>${FAVORITES}</a>
-    </nav>
   </header>${draftBar(t)}`;
 }
 
@@ -243,6 +240,7 @@ function renderDays(t) {
   const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
   const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">‹ ${esc(state.trip.trip.title)}</a></nav>`}
     <div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><span>${runMeta({ ...run, days })}</span></div>
+    ${favLink(run.city)}
     ${days.map((d) => dayCard(t, d)).join('')}
     ${scoped ? '' : cityPager(run)}`;
   const nav = scoped ? '' : cityNav(t, run, root);
@@ -376,6 +374,70 @@ function renderPlace(t, key) {
     ${photos.length > 1 ? grid(photos, photos, 40) : ''}
   </div>${foot()}</div>`);
   document.title = `${pl.name} · ${t.trip.title}`;
+}
+
+// ---------------------------------------------------------------- city and country pages
+
+// Favorites from every trip this person can see (GET /favorites), loaded once per page load.
+let favsP = null;
+const loadFavs = () => (favsP ??= api('/favorites').catch(() => null));
+const KINDS = [['Restaurants', ['eat']], ['Things to Do', ['do', 'daytrip']], ['Hotels', ['stay']]]; // Leigh's names and order
+const cityUrl = (p) => `/countries/${slug(p.country)}/${slug(p.city)}`;
+const favsIn = (city) => (state.favs?.places || []).filter((p) => slug(p.city) === slug(city));
+
+// "Our 7 favorites in Reykjavík ›" on a city's days: favorites from every trip, not just this one.
+function favLink(city) {
+  const fs = city ? favsIn(city) : [];
+  if (!fs.length) return '';
+  return `<p class="fav-link"><a href="${withK(cityUrl(fs[0]))}">Our ${fs.length === 1 ? 'favorite' : `${fs.length} favorites`} in ${esc(city)} ›</a></p>`;
+}
+
+function favCard(p, sub) {
+  const tr = state.favs.trips[p.trip];
+  const href = withK(`/${p.trip}/places/${p.key}`);
+  return `<article class="place-card"><div class="pc-photos">${p.cover
+    ? `<a class="pc-track" href="${href}" tabindex="-1" aria-hidden="true"><img src="${API}/photos/${p.cover}/large?${tr.photo_query}" alt="" loading="lazy" draggable="false"></a>`
+    : `<a class="pc-track empty" href="${href}" tabindex="-1" aria-hidden="true"><span>${esc(p.type || p.name)}</span></a>`}</div>
+    <h3><a href="${href}">${esc(p.name)}</a></h3>${starsHtml(p.stars)}
+    ${sub ? `<div class="detail">${esc(sub)}</div>` : ''}</article>`;
+}
+
+// Restaurants, Things to Do, Hotels: best rated first. A thin line above each heading but the first.
+function favSections(fs, sub) {
+  fs = [...fs].sort((a, b) => (b.stars || 0) - (a.stars || 0) || a.name.localeCompare(b.name));
+  return KINDS.map(([label, kinds]) => {
+    const ps = fs.filter((p) => kinds.includes(p.kind));
+    return ps.length ? `<section class="fav-sec"><h2>${label} <span>${ps.length}</span></h2>
+      <div class="place-list">${ps.map((p) => favCard(p, sub(p))).join('')}</div></section>` : '';
+  }).join('');
+}
+
+async function renderPlaces(countrySlug, citySlug) {
+  state.favs = await loadFavs();
+  if (!state.favs) return renderSignIn();
+  const inCountry = state.favs.places.filter((p) => slug(p.country || '') === countrySlug);
+  const fs = citySlug ? inCountry.filter((p) => slug(p.city) === citySlug) : inCountry;
+  if (!fs.length) return renderMissing('No favorites there yet.');
+  const country = fs[0].country, city = citySlug ? fs[0].city : null;
+  const tripIds = [...new Set(fs.map((p) => p.trip))];
+  const n = `${fs.length} favorite${fs.length === 1 ? '' : 's'} from ${tripIds.length} trip${tripIds.length === 1 ? '' : 's'}. Rated 4 stars and up.`;
+  let head;
+  if (city) {
+    // Pills: the trips we were here, each opening its days in this city.
+    const pills = tripIds.map((id) => `<a class="pill" href="${withK(`/${id}/${citySlug}`)}">${esc(state.favs.trips[id].title)}</a>`).join('');
+    head = `<nav class="crumbs" aria-label="Where"><a href="${withK(`/countries/${countrySlug}`)}">${esc(country)}</a></nav>
+      <h1 class="place-h1">${esc(city)}</h1><div class="trip-pills">${pills}</div><p class="detail">${n}</p>`;
+  } else {
+    const cities = [...new Map(fs.map((p) => [slug(p.city), p])).values()];
+    head = `<h1 class="place-h1">${esc(country)}</h1><p class="detail">${n}</p>
+      <nav class="city-links" aria-label="Cities">${cities.map((c) => {
+        const k = favsIn(c.city).length;
+        return `<a href="${withK(cityUrl(c))}"><span>${esc(c.city)}</span><span class="muted">${k} favorite${k === 1 ? '' : 's'} ›</span></a>`;
+      }).join('')}</nav>`;
+  }
+  const sub = (p) => [p.type, city ? (p.area !== p.city ? p.area : '') : p.city].filter(Boolean).join(' · ');
+  shell(`<div class="wrap places-page">${head}${favSections(fs, sub)}${foot()}</div>`);
+  document.title = `${city || country} · Travel`;
 }
 
 function renderMissing(msg) {
@@ -795,13 +857,15 @@ async function route() {
   if (!parts.length) return renderHome();
   if (parts[0] === 'owner') return renderOwner();
   if (parts[0] === 'people') return renderPeople();
+  if (parts[0] === 'countries' && parts[1]) return renderPlaces(parts[1], parts[2]);
 
   const tripId = parts[0];
   if (state.tripId !== tripId || !state.trip) {
     state.tripId = tripId; state.trip = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
-      state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
+      const [trip, favs] = await Promise.all([api(`/trips/${encodeURIComponent(tripId)}`), loadFavs()]);
+      state.trip = model(trip); state.favs = favs;
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
   }
   let city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
