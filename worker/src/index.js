@@ -1,13 +1,17 @@
 // travel-api: the small API behind travel.xoleigh.com.
-// Data in D1 (env.DB), photos in R2 (env.PHOTOS). No logins in v1:
+// Data in D1 (env.DB), photos in R2 (env.PHOTOS).
 //   - Leigh's owner key arrives as "Authorization: Bearer <key>"; the Worker keeps only its SHA-256
 //     (secret OWNER_KEY_SHA256), plus people.key_hash rows for later keys (Brian).
-//   - Friends use one share key per trip, sent as ?k=<key>.
-// Every access check goes through access() below, so new rules (viewer accounts, listed trips) are added there.
+//   - Friends sign in with a name and password Leigh gives them (people rows with role 'viewer').
+//     Sign-in returns a device token, also sent as "Authorization: Bearer <token>"; only its SHA-256 is stored.
+//     viewer_access says which trips, or which cities of a trip, each friend may see.
+// Every access check goes through access() below.
 // Share responses are built from an allowlist of fields: private notes never leave the server for friends.
 
 const PHOTO_SIZES = { thumb: 'thumb.jpg', large: 'large.jpg' };
-const OWNER_PHOTO_TOKEN_HOURS = 12;
+const PHOTO_TOKEN_HOURS = 12;
+const PBKDF2_ROUNDS = 100000; // the most Workers allow
+const MAX_FAILED = 5, LOCK_MINUTES = 15;
 
 export default {
   async fetch(request, env) {
@@ -37,16 +41,32 @@ async function route(request, env, url) {
   // GET /whoami -> { owner: true } when the bearer key is good
   if (m === 'GET' && parts[0] === 'whoami') {
     const who = await person(request, env);
-    return json({ owner: !!who, name: who?.name ?? null });
+    return json({ owner: !!who && who.role !== 'viewer', role: who?.role ?? null, name: who?.name ?? null });
   }
 
-  // GET /trips -> owner's list of trips with share status
+  // POST /login {name, password} -> { token, name }. DELETE /login signs this device out.
+  if (parts[0] === 'login' && parts.length === 1) {
+    if (m === 'POST') return json(await login(env, await request.json().catch(() => ({}))));
+    if (m === 'DELETE') {
+      const tok = bearer(request);
+      if (tok) await env.DB.prepare('DELETE FROM viewer_sessions WHERE token_hash = ?').bind(await sha256Hex(tok)).run();
+      return json({ ok: true });
+    }
+  }
+
+  // GET /trips -> the owner's trips with how many people can see each, or a friend's own trips
   if (m === 'GET' && parts[0] === 'trips' && parts.length === 1) {
-    await requireOwner(request, env);
+    const who = await person(request, env);
+    if (!who) throw new HttpError(401, 'Sign in');
+    if (who.role === 'viewer') {
+      const { results } = await env.DB.prepare(
+        `SELECT DISTINCT t.id, t.title, t.short_title, t.start_date, t.end_date FROM trips t
+           JOIN viewer_access a ON a.trip_id = t.id WHERE a.person_id = ? ORDER BY t.start_date DESC`).bind(who.id).all();
+      return json({ trips: results });
+    }
     const { results } = await env.DB.prepare(
-      `SELECT t.id, t.title, t.short_title, t.start_date, t.end_date, t.visibility,
-              (SELECT key FROM share_keys s WHERE s.trip_id = t.id AND s.revoked_at IS NULL
-                ORDER BY created_at DESC LIMIT 1) AS share_key
+      `SELECT t.id, t.title, t.short_title, t.start_date, t.end_date,
+              (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
          FROM trips t ORDER BY t.start_date DESC`).all();
     return json({ trips: results });
   }
@@ -57,43 +77,39 @@ async function route(request, env, url) {
     return json(await tripView(env, parts[1], a), 200, { 'Cache-Control': 'no-store' });
   }
 
-  // POST /trips/:id/share -> new link (turns off any old one). DELETE -> turn the link off.
-  if (parts[0] === 'trips' && parts[2] === 'share' && parts.length === 3) {
+  // Owner: who can see a trip. GET lists, POST {name, password, city} adds (or updates a password),
+  // DELETE /trips/:id/people/:person?city= removes that access. A friend with no access left sees nothing.
+  if (parts[0] === 'trips' && parts[2] === 'people') {
     await requireOwner(request, env);
     const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(parts[1]).first();
     if (!trip) throw new HttpError(404, 'No such trip');
-    const now = new Date().toISOString();
-    if (m === 'POST') {
-      const key = randomKey();
-      await env.DB.batch([
-        env.DB.prepare('UPDATE share_keys SET revoked_at = ? WHERE trip_id = ? AND revoked_at IS NULL').bind(now, trip.id),
-        env.DB.prepare('INSERT INTO share_keys (key, trip_id) VALUES (?, ?)').bind(key, trip.id),
-        env.DB.prepare(`UPDATE trips SET visibility = 'key_link' WHERE id = ?`).bind(trip.id),
-      ]);
-      return json({ key });
+    if (m === 'GET' && parts.length === 3) return json({ people: await tripPeople(env, trip.id) });
+    if (m === 'POST' && parts.length === 3) {
+      const body = await request.json().catch(() => ({}));
+      await addViewer(env, trip.id, body);
+      return json({ people: await tripPeople(env, trip.id) });
     }
-    if (m === 'DELETE') {
-      await env.DB.batch([
-        env.DB.prepare('UPDATE share_keys SET revoked_at = ? WHERE trip_id = ? AND revoked_at IS NULL').bind(now, trip.id),
-        env.DB.prepare(`UPDATE trips SET visibility = 'private' WHERE id = ?`).bind(trip.id),
-      ]);
-      return json({ ok: true });
+    if (m === 'DELETE' && parts.length === 4) {
+      const city = url.searchParams.get('city') || '';
+      await env.DB.prepare('DELETE FROM viewer_access WHERE person_id = ? AND trip_id = ? AND city = ?')
+        .bind(parts[3], trip.id, city).run();
+      return json({ people: await tripPeople(env, trip.id) });
     }
   }
 
-  // GET /photos/:id/:size?k=... (friends) or ?t=... (owner, short-lived token)
+  // GET /photos/:id/:size?t=... (short-lived signed token from the trip response)
   if (m === 'GET' && parts[0] === 'photos' && parts.length === 3 && PHOTO_SIZES[parts[2]]) {
     const photo = await env.DB.prepare('SELECT id, trip_id, hidden, complete FROM photos WHERE id = ?').bind(parts[1]).first();
     if (!photo || !photo.complete) throw new HttpError(404, 'No such photo');
-    const a = await access(request, env, url, photo.trip_id);
-    if (photo.hidden && a.role !== 'owner') throw new HttpError(404, 'No such photo');
+    const role = await checkPhotoToken(env, photo.trip_id, url.searchParams.get('t') || '');
+    if (!role || photo.hidden) throw new HttpError(404, 'No such photo');
     const obj = await env.PHOTOS.get(`photos/${photo.id}/${PHOTO_SIZES[parts[2]]}`);
     if (!obj) throw new HttpError(404, 'No such photo');
     return new Response(obj.body, {
       headers: {
         'Content-Type': 'image/jpeg',
-        // private: no shared caches. An hour on the viewer's own device, so turning a link off
-        // stops new loads at once and old copies age out quickly.
+        // private: no shared caches. An hour on the viewer's own device, so removing someone
+        // stops new loads within the token's life and old copies age out quickly.
         'Cache-Control': 'private, max-age=3600',
         'Content-Disposition': 'inline',
         'ETag': obj.httpEtag,
@@ -106,28 +122,31 @@ async function route(request, env, url) {
 
 // ---------------------------------------------------------------- access
 
-// The one place that decides who can see a trip. Returns { role: 'owner' | 'friend', key? }.
+// The one place that decides who can see a trip. Returns { role: 'owner' | 'viewer', cities: null | [slug] }.
+// cities null = the whole trip. Signed out -> 401 (the page shows sign-in); no access -> 404, the same as
+// "no such trip", so trip ids can't be probed.
 async function access(request, env, url, tripId) {
-  const trip = await env.DB.prepare('SELECT id, visibility FROM trips WHERE id = ?').bind(tripId).first();
-  if (!trip) throw new HttpError(404, 'No such trip');
-  if (await person(request, env)) return { role: 'owner' };
-
-  const t = url.searchParams.get('t');
-  if (t && (await checkPhotoToken(env, tripId, t))) return { role: 'owner' };
-
-  const k = url.searchParams.get('k');
-  if (k && trip.visibility !== 'private') {
-    const row = await env.DB.prepare(
-      'SELECT key FROM share_keys WHERE key = ? AND trip_id = ? AND revoked_at IS NULL').bind(k, tripId).first();
-    if (row) return { role: 'friend', key: k };
+  const who = await person(request, env);
+  if (!who) throw new HttpError(401, 'Sign in to see this trip.');
+  const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(tripId).first();
+  if (who.role !== 'viewer') {
+    if (!trip) throw new HttpError(404, 'No such trip');
+    return { role: 'owner', who };
   }
-  // Same answer for "no such trip" and "no access", so trip ids can't be probed.
-  throw new HttpError(404, 'This link is not working. Ask Leigh for a new one.');
+  const { results } = await env.DB.prepare('SELECT city FROM viewer_access WHERE person_id = ? AND trip_id = ?')
+    .bind(who.id, tripId).all();
+  if (!trip || !results.length) throw new HttpError(404, 'You don’t have access to this trip. Ask Leigh.');
+  const cities = results.some((r) => r.city === '') ? null : results.map((r) => r.city);
+  return { role: 'viewer', who, cities };
+}
+
+function bearer(request) {
+  const auth = request.headers.get('Authorization') || '';
+  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
 }
 
 async function person(request, env) {
-  const auth = request.headers.get('Authorization') || '';
-  const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const key = bearer(request);
   if (!key) return null;
   const hash = await sha256Hex(key);
   if (env.OWNER_KEY_SHA256 && timingSafeEqual(hash, env.OWNER_KEY_SHA256.trim().toLowerCase())) {
@@ -135,12 +154,15 @@ async function person(request, env) {
   }
   const row = await env.DB.prepare(
     `SELECT id, name, role FROM people WHERE key_hash = ? AND role IN ('owner', 'editor')`).bind(hash).first();
-  return row ?? null;
+  if (row) return row;
+  return await env.DB.prepare(
+    `SELECT p.id, p.name, p.role FROM viewer_sessions s JOIN people p ON p.id = s.person_id
+      WHERE s.token_hash = ? AND p.role = 'viewer'`).bind(hash).first() ?? null;
 }
 
 async function requireOwner(request, env) {
   const who = await person(request, env);
-  if (!who) throw new HttpError(401, 'Owner key needed');
+  if (!who || who.role === 'viewer') throw new HttpError(401, 'Owner key needed');
   return who;
 }
 
@@ -148,7 +170,7 @@ async function requireOwner(request, env) {
 
 async function tripView(env, tripId, a) {
   const owner = a.role === 'owner';
-  const [trip, days, places, visits, moments, photos, share] = await Promise.all([
+  const [trip, days, places, visits, moments, photos] = await Promise.all([
     env.DB.prepare('SELECT * FROM trips WHERE id = ?').bind(tripId).first(),
     env.DB.prepare('SELECT date, tz, city, title, short FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
     env.DB.prepare('SELECT * FROM places WHERE trip_id = ? ORDER BY name').bind(tripId).all(),
@@ -157,18 +179,24 @@ async function tripView(env, tripId, a) {
     env.DB.prepare('SELECT * FROM moments WHERE trip_id = ? ORDER BY date, time').bind(tripId).all(),
     env.DB.prepare(`SELECT id, taken_local, visit_id, moment_id, alt, caption, by_person, width, height, hidden
                       FROM photos WHERE trip_id = ? AND complete = 1 ORDER BY taken_local`).bind(tripId).all(),
-    owner ? env.DB.prepare(`SELECT key, created_at FROM share_keys WHERE trip_id = ? AND revoked_at IS NULL
-                             ORDER BY created_at DESC LIMIT 1`).bind(tripId).first() : null,
   ]);
+  // A friend allowed only some cities gets only those days, and what happened on them.
+  let dayRows = days.results;
+  if (a.cities) dayRows = dayRows.filter((d) => d.city && a.cities.includes(slug(d.city)));
+  const dates = new Set(dayRows.map((d) => d.date));
+  const visitRows = visits.results.filter((v) => dates.has(v.date));
+  const placeKeys = new Set(visitRows.map((v) => v.place_key).filter(Boolean));
 
   const out = {
     viewer: a.role,
+    name: a.who.name,
+    cities: a.cities,
     trip: {
       id: trip.id, title: trip.title, short_title: trip.short_title, start: trip.start_date, end: trip.end_date,
       travelers: trip.travelers, cover_photo: trip.cover_photo,
     },
-    days: days.results,
-    places: places.results.map((p) => {
+    days: dayRows,
+    places: places.results.filter((p) => !a.cities || placeKeys.has(p.key)).map((p) => {
       const o = {
         key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, website: p.website, map_url: p.map_url,
         stars: p.stars, note: p.note, order_this: p.order_this, include_in_guides: p.include_in_guides,
@@ -177,32 +205,113 @@ async function tripView(env, tripId, a) {
       if (owner) o.private_note = p.private_note;
       return o;
     }),
-    visits: visits.results,
+    visits: visitRows,
     moments: moments.results
-      .filter((mo) => owner || mo.include_in_guides)
+      .filter((mo) => (owner || mo.include_in_guides) && dates.has(mo.date))
       .map((mo) => ({ id: mo.id, date: mo.date, time: mo.time, caption: mo.caption, visit_id: mo.visit_id, by: mo.by_person })),
     photos: photos.results
-      .filter((p) => !p.hidden) // hidden photos stay stored but show to no one
+      .filter((p) => !p.hidden && dates.has((p.taken_local || '').slice(0, 10))) // hidden photos show to no one
       .map((p) => ({ id: p.id, taken: p.taken_local, visit_id: p.visit_id, moment_id: p.moment_id, alt: p.alt,
         caption: p.caption, by: p.by_person, w: p.width, h: p.height })),
     // What the page appends to photo addresses.
-    photo_query: owner ? `t=${await makePhotoToken(env, tripId)}` : `k=${encodeURIComponent(a.key)}`,
+    photo_query: `t=${await makePhotoToken(env, tripId, a.role)}`,
   };
-  if (owner) out.share = share ?? null;
   return out;
 }
 
-// ---------------------------------------------------------------- owner photo tokens
+// ---------------------------------------------------------------- photo tokens
 
-// <img> tags can't send the owner key, so owner pages get a short-lived signed token instead.
-async function makePhotoToken(env, tripId) {
-  const exp = Math.floor(Date.now() / 1000) + OWNER_PHOTO_TOKEN_HOURS * 3600;
-  return `${exp}.${await hmac(env, `${tripId}:${exp}`)}`;
+// <img> tags can't send a header, so trip pages get a short-lived signed token for that trip's photos.
+// Photo ids are SHA-256 hashes of the files, so a token is no use without a trip response that lists them.
+async function makePhotoToken(env, tripId, role) {
+  const exp = Math.floor(Date.now() / 1000) + PHOTO_TOKEN_HOURS * 3600;
+  const r = role === 'owner' ? 'o' : 'v';
+  return `${exp}.${r}.${await hmac(env, `${tripId}:${exp}:${r}`)}`;
 }
 async function checkPhotoToken(env, tripId, token) {
-  const [exp, sig] = token.split('.');
-  if (!exp || !sig || Number(exp) < Date.now() / 1000) return false;
-  return timingSafeEqual(sig, await hmac(env, `${tripId}:${exp}`));
+  const [exp, r, sig] = token.split('.');
+  if (!exp || !sig || !['o', 'v'].includes(r) || Number(exp) < Date.now() / 1000) return null;
+  return timingSafeEqual(sig, await hmac(env, `${tripId}:${exp}:${r}`)) ? (r === 'o' ? 'owner' : 'viewer') : null;
+}
+
+// ---------------------------------------------------------------- friends: passwords and sign-in
+
+const nameKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Same rule as the page: "New York" -> "new-york", "Reykjavík" -> "reykjavik".
+const slug = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+async function hashPassword(password, saltHex) {
+  const salt = Uint8Array.from(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ROUNDS }, key, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const newSalt = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function login(env, body) {
+  const nk = nameKey(body.name);
+  const password = String(body.password || '');
+  const bad = new HttpError(401, 'That name and password don’t match.');
+  if (!nk || !password) throw bad;
+  const p = await env.DB.prepare(
+    `SELECT id, name, pw_salt, pw_hash, failed_count, locked_until FROM people WHERE name_key = ? AND role = 'viewer'`).bind(nk).first();
+  if (p?.locked_until && p.locked_until > new Date().toISOString()) {
+    throw new HttpError(429, 'Too many tries. Wait 15 minutes, then try again.');
+  }
+  // Hash even for an unknown name, so timing doesn't reveal who has an account.
+  const got = await hashPassword(password, p?.pw_salt || '00'.repeat(16));
+  if (!p || !p.pw_hash || !timingSafeEqual(got, p.pw_hash)) {
+    if (p) {
+      const failed = p.failed_count + 1;
+      const lock = failed >= MAX_FAILED ? new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() : null;
+      await env.DB.prepare('UPDATE people SET failed_count = ?, locked_until = ? WHERE id = ?')
+        .bind(lock ? 0 : failed, lock, p.id).run();
+    }
+    throw bad;
+  }
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.batch([
+    env.DB.prepare('UPDATE people SET failed_count = 0, locked_until = NULL WHERE id = ?').bind(p.id),
+    env.DB.prepare('INSERT INTO viewer_sessions (token_hash, person_id) VALUES (?, ?)').bind(await sha256Hex(token), p.id),
+  ]);
+  return { token, name: p.name };
+}
+
+async function addViewer(env, tripId, body) {
+  const name = String(body.name || '').trim().replace(/\s+/g, ' ');
+  const nk = nameKey(name);
+  const password = String(body.password || '');
+  const city = body.city ? slug(body.city) : '';
+  if (!nk) throw new HttpError(400, 'Add a name.');
+  if (nk.length > 60) throw new HttpError(400, 'That name is too long.');
+  let p = await env.DB.prepare('SELECT id, role FROM people WHERE name_key = ?').bind(nk).first();
+  if (p && p.role !== 'viewer') throw new HttpError(400, 'That name is taken.');
+  if (password && password.length < 4) throw new HttpError(400, 'Use a password of at least 4 characters.');
+  const stmts = [];
+  if (!p) {
+    if (!password) throw new HttpError(400, 'Add a password for them.');
+    p = { id: `v-${b64url(crypto.getRandomValues(new Uint8Array(9)))}` };
+    const salt = newSalt();
+    stmts.push(env.DB.prepare(`INSERT INTO people (id, name, role, name_key, pw_salt, pw_hash) VALUES (?, ?, 'viewer', ?, ?, ?)`)
+      .bind(p.id, name, nk, salt, await hashPassword(password, salt)));
+  } else if (password) {
+    // A new password signs them out everywhere.
+    const salt = newSalt();
+    stmts.push(env.DB.prepare('UPDATE people SET pw_salt = ?, pw_hash = ?, failed_count = 0, locked_until = NULL WHERE id = ?')
+      .bind(salt, await hashPassword(password, salt), p.id));
+    stmts.push(env.DB.prepare('DELETE FROM viewer_sessions WHERE person_id = ?').bind(p.id));
+  }
+  stmts.push(env.DB.prepare('INSERT OR IGNORE INTO viewer_access (person_id, trip_id, city) VALUES (?, ?, ?)').bind(p.id, tripId, city));
+  await env.DB.batch(stmts);
+}
+
+async function tripPeople(env, tripId) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.name, a.city FROM viewer_access a JOIN people p ON p.id = a.person_id
+      WHERE a.trip_id = ? ORDER BY p.name COLLATE NOCASE, a.city`).bind(tripId).all();
+  return results;
 }
 async function hmac(env, msg) {
   if (!env.OWNER_KEY_SHA256) throw new HttpError(500, 'OWNER_KEY_SHA256 is not set');
@@ -235,13 +344,6 @@ function corsHeaders(request, env) {
   };
   if (allowed.includes(origin)) h['Access-Control-Allow-Origin'] = origin;
   return h;
-}
-
-// 16 characters from a 31-character alphabet without look-alikes (about 79 bits).
-function randomKey() {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
 }
 
 async function sha256Hex(s) {

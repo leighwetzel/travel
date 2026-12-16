@@ -10,8 +10,9 @@ createServer(async (req, res) => {
   const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!p.startsWith(root)) { res.writeHead(400); return res.end(); }
   try {
-    const body = await readFile(p.endsWith('/') ? path.join(p, 'index.html') : p);
-    res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' });
+    const file = p.endsWith(path.sep) || p === root ? path.join(p, 'index.html') : p;
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
     res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/html' });

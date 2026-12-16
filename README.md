@@ -19,9 +19,11 @@ friends open with a private link.
   travel-data's "Load a trip" workflow.
 - `notes/trip-json.md` the trip.json format.
 
-Sharing: one private key link per trip (`/iceland-2023?k=…`). Leigh makes it and turns it off on the trip page
-once her owner key is saved at `/owner`. Turning it off stops the pages and photos at once. Nothing is listed
-by search engines (`noindex` everywhere, `robots.txt` disallows all).
+Sharing (Leigh, Dec 16, 2026): friends sign in with a name and password Leigh adds on the trip page, once her
+owner key is saved at `/owner`. Access is per trip, or per city (`/iceland-2023/new-york`). Removing someone
+stops their pages at once and their photos within the 12-hour photo token. Five wrong passwords lock a name
+for 15 minutes. Passwords are stored only as PBKDF2 hashes. The old `?k=` key links are retired (migration 0002).
+Nothing is listed by search engines (`noindex` everywhere, `robots.txt` disallows all).
 
 ## Setup (once)
 

@@ -1,29 +1,33 @@
 // travel.xoleigh.com: read-only trip scrapbook (milestone 1).
 // Pages (GitHub Pages serves 404.html for every path below, so the router reads location.pathname):
-//   /                          trips (owner) or a short note (everyone else)
-//   /owner                     owner key: lets Leigh see private trips and make share links
+//   /                          your trips, or sign-in
+//   /owner                     owner key: lets Leigh see every trip and choose who sees each
 //   /<trip>                    As it happened: the days
 //   /<trip>/days/<YYYY-MM-DD>  one day
 //   /<trip>/places             Favorites: places rated 4 stars and up
 //   /<trip>/places/<key>       one place
-// Friends' links carry ?k=<share key>; every internal link keeps it.
+//   /<trip>/<city>/...         the same pages, cut down to one city's days (e.g. /iceland-2023/new-york)
+// Friends sign in once per device with the name and password Leigh gave them.
 import { API } from './config.js';
 
 const FAVORITES = 'Favorites'; // tab name, Leigh's pick (Dec 15, 2026)
 const OWNER_KEY = 'travel.ownerKey';
+const VIEWER = 'travel.viewer'; // { token, name } after a friend signs in
 const $app = document.getElementById('app');
-const state = { trip: null, tripId: null, k: null };
+const state = { trip: null, tripId: null };
 
 // ---------------------------------------------------------------- helpers
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ownerKey = () => localStorage.getItem(OWNER_KEY);
-const withK = (href) => (state.k ? `${href}${href.includes('?') ? '&' : '?'}k=${encodeURIComponent(state.k)}` : href);
+const viewer = () => { try { return JSON.parse(localStorage.getItem(VIEWER)); } catch { return null; } };
+const withK = (href) => href; // links used to carry a share key; kept as the one place to add link state
 
 async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
-  const ok = ownerKey();
-  if (ok) headers.Authorization = `Bearer ${ok}`;
+  const tok = ownerKey() || viewer()?.token;
+  if (tok) headers.Authorization = `Bearer ${tok}`;
+  if (opts.json) { headers['Content-Type'] = 'application/json'; opts = { ...opts, body: JSON.stringify(opts.json) }; }
   const res = await fetch(API + path, { ...opts, headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `Error ${res.status}`), { status: res.status });
@@ -68,6 +72,7 @@ function grid(photos, list = photos, max = 4) {
 // ---------------------------------------------------------------- trip model
 
 function model(t) {
+  t.days.forEach((d, i) => { d.n = i + 1; }); // day numbers stay the same in a city view
   const places = new Map(t.places.map((p) => [p.key, p]));
   const visits = new Map(t.visits.map((v) => [v.id, v]));
   const photosOf = new Map();
@@ -140,35 +145,60 @@ function tripHeader(t, tab) {
     <div><h1>${esc(t.trip.title)}</h1>
       <div class="trip-meta"><span class="tag">${MON[p.m - 1]} ${p.y}</span>${days} day${days === 1 ? '' : 's'}</div></div>
     <nav class="seg" aria-label="Trip views">
-      <a href="${withK(`/${t.trip.id}`)}" ${tab === 'days' ? 'aria-current="page"' : ''}>As it happened</a>
-      <a href="${withK(`/${t.trip.id}/places`)}" ${tab === 'places' ? 'aria-current="page"' : ''}>${FAVORITES}</a>
+      <a href="${withK(`${t.base}`)}" ${tab === 'days' ? 'aria-current="page"' : ''}>As it happened</a>
+      <a href="${withK(`${t.base}/places`)}" ${tab === 'places' ? 'aria-current="page"' : ''}>${FAVORITES}</a>
     </nav>
   </header>${t.viewer === 'owner' ? ownerBar(t) : ''}`;
 }
 
 function ownerBar(t) {
-  const link = t.share ? `${location.origin}/${t.trip.id}?k=${t.share.key}` : null;
-  return `<section class="owner-bar" aria-label="Sharing">
-    <div><b>Only you see this view.</b> ${link ? 'Friends with this link see everything here except private notes and “Not rated yet.”' : 'Not shared yet: nobody else can open this trip.'}</div>
-    ${link ? `<div class="row" id="shareRow" hidden><code id="shareLink">${esc(link)}</code></div>
-      <div class="row"><button type="button" class="primary" data-act="copy">Copy link</button>
-      <button type="button" data-act="reveal" aria-controls="shareRow" aria-expanded="false">Show link</button>
-      <button type="button" data-act="share">New link</button>
-      <button type="button" class="danger" data-act="unshare">Turn off</button></div>`
-    : `<div class="row"><button type="button" class="primary" data-act="share">Make a share link</button></div>`}
+  const where = t.city ? `the ${esc(t.city)} days` : 'this trip';
+  const people = state.people ?? [];
+  const here = people.filter((p) => p.city === (t.city ? slug(t.city) : ''));
+  const elsewhere = people.filter((p) => p.city !== (t.city ? slug(t.city) : ''));
+  const cityName = (c) => state.trip.days.find((d) => d.city && slug(d.city) === c)?.city || c;
+  return `<section class="owner-bar" aria-label="Who can see this">
+    <div><b>Only you see this view.</b> People you add sign in with their name and password and see ${where}, except private notes and “Not rated yet.”</div>
+    ${state.people == null ? '<div class="detail">Loading people…</div>' : `<ul class="people">${here.map((p) => `<li><span>${esc(p.name)}</span>
+      <button type="button" class="danger small" data-act="remove" data-id="${esc(p.id)}" data-city="${esc(p.city)}">Remove</button></li>`).join('')
+      || `<li class="detail">Nobody yet.</li>`}</ul>`}
+    ${elsewhere.length ? `<div class="detail">Also: ${elsewhere.map((p) => `${esc(p.name)} (${p.city ? esc(cityName(p.city)) : 'whole trip'})`).join(', ')}</div>` : ''}
+    <form id="addPerson" class="row" autocomplete="off">
+      <input name="name" placeholder="Name" aria-label="Name" required maxlength="60">
+      <input name="password" placeholder="Password" aria-label="Password" maxlength="100">
+      <button type="submit" class="primary">Add</button>
+    </form>
+    <div class="row"><button type="button" data-act="copy">Copy link</button><span class="detail" id="personMsg" role="status"></span></div>
+    <code id="shareLink" hidden>${esc(location.origin + t.base)}</code>
+    ${cityLinks(t)}
   </section>`;
 }
 
+async function loadPeople() {
+  try { state.people = (await api(`/trips/${state.tripId}/people`)).people; } catch { state.people = []; }
+  if (state.trip) route();
+}
+
+// Owner-only: open the trip at one city, so Copy link copies that city's link. Same key as the whole trip.
+function cityLinks(t) {
+  const all = state.trip.days.map((d) => d.city).filter((c) => c && c !== 'At sea');
+  const cities = [...new Set(all)];
+  if (cities.length < 2) return '';
+  const id = state.trip.trip.id;
+  return `<div class="cities"><span>Show one city:</span> ${t.city ? `<a href="/${id}">Whole trip</a>` : ''}
+    ${cities.filter((c) => c !== t.city).map((c) => `<a href="/${id}/${slug(c)}">${esc(c)}</a>`).join('')}</div>`;
+}
+
 function dayNav(t, current) {
-  return `<nav class="daynav" aria-label="Days">${t.days.map((d, i) => `<a href="${withK(`/${t.trip.id}/days/${d.date}`)}" ${d.date === current ? 'aria-current="page"' : ''}>
-    <div class="when">Day ${i + 1} · ${shortDate(d.date)}</div><div class="what">${esc(d.short || d.city || '')}</div></a>`).join('')}</nav>`;
+  return `<nav class="daynav" aria-label="Days">${t.days.map((d, i) => `<a href="${withK(`${t.base}/days/${d.date}`)}" ${d.date === current ? 'aria-current="page"' : ''}>
+    <div class="when">Day ${d.n} · ${shortDate(d.date)}</div><div class="what">${esc(d.short || d.city || '')}</div></a>`).join('')}</nav>`;
 }
 
 function renderDays(t) {
   const cards = t.days.map((d, i) => {
     const ps = t.m.dayPhotos(d.date);
-    return `<a class="day-card" href="${withK(`/${t.trip.id}/days/${d.date}`)}">
-      <div class="when">Day ${i + 1} · ${longDate(d.date)}</div>
+    return `<a class="day-card" href="${withK(`${t.base}/days/${d.date}`)}">
+      <div class="when">Day ${d.n} · ${longDate(d.date)}</div>
       <h2>${esc(d.title || d.short || d.city)}</h2>
       ${ps.length ? `<div class="grid" aria-hidden="true">${ps.slice(0, 4).map((p, j) => `<span style="aspect-ratio:1;border-radius:10px;overflow:hidden;position:relative;background:#E9EDF1"><img src="${photoUrl(p, 'thumb')}" alt="" loading="lazy" draggable="false" style="width:100%;height:100%;object-fit:cover;display:block">${j === 3 && ps.length > 4 ? `<span class="more">+${ps.length - 3}</span>` : ''}</span>`).join('')}</div>` : ''}
     </a>`;
@@ -180,7 +210,7 @@ function renderDays(t) {
 function visitBody(t, v, photos, list) {
   const pl = v.place_key ? t.m.places.get(v.place_key) : null;
   const stops = t.m.stopsOf.get(v.id) || [];
-  const title = pl ? `<a href="${withK(`/${t.trip.id}/places/${pl.key}`)}">${esc(v.title)}</a>` : esc(v.title);
+  const title = pl ? `<a href="${withK(`${t.base}/places/${pl.key}`)}">${esc(v.title)}</a>` : esc(v.title);
   const sub = pl ? [pl.type, pl.area].filter(Boolean).join(' · ') : v.detail;
   const parts = [`<div class="title-row"><h3>${title}</h3>${pl ? starsHtml(pl.stars) : ''}</div>`];
   if (sub) parts.push(`<div class="detail">${esc(sub)}</div>`);
@@ -193,7 +223,7 @@ function visitBody(t, v, photos, list) {
     parts.push(`<ol class="stops">${stops.map((s, i) => {
       const sp = t.m.photosOf.get(s.id) || [];
       const spl = s.place_key ? t.m.places.get(s.place_key) : null;
-      const name = spl ? `<a href="${withK(`/${t.trip.id}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
+      const name = spl ? `<a href="${withK(`${t.base}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
       return `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
     }).join('')}</ol>`);
     const own = t.m.photosOf.get(v.id) || [];
@@ -226,13 +256,13 @@ function renderDay(t, date) {
   }).join('');
   const prev = t.days[di - 1], next = t.days[di + 1];
   shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="cols">${dayNav(t, date)}<div class="main">
-    <div class="day-head"><div class="when">Day ${di + 1} · ${longDate(date)}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
+    <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
     ${body || '<p class="empty">Nothing here yet.</p>'}
     <nav class="daypager" aria-label="Other days">
-      ${prev ? `<a href="${withK(`/${t.trip.id}/days/${prev.date}`)}">‹ Day ${di}</a>` : `<a href="${withK(`/${t.trip.id}`)}">‹ All days</a>`}
-      ${next ? `<a href="${withK(`/${t.trip.id}/days/${next.date}`)}">Day ${di + 2} ›</a>` : '<span></span>'}
+      ${prev ? `<a href="${withK(`${t.base}/days/${prev.date}`)}">‹ Day ${prev.n}</a>` : `<a href="${withK(`${t.base}`)}">‹ All days</a>`}
+      ${next ? `<a href="${withK(`${t.base}/days/${next.date}`)}">Day ${next.n} ›</a>` : '<span></span>'}
     </nav></div></div>${foot()}</div>`);
-  document.title = `Day ${di + 1} · ${t.trip.title}`;
+  document.title = `Day ${d.n} · ${t.trip.title}`;
 }
 
 function renderFavorites(t) {
@@ -251,7 +281,7 @@ function renderFavorites(t) {
 }
 
 function placeCard(t, pl) {
-  const href = withK(`/${t.trip.id}/places/${pl.key}`);
+  const href = withK(`${t.base}/places/${pl.key}`);
   const cover = t.m.coverOf(pl);
   const stops = pl.kind === 'daytrip' ? t.visits.filter((v) => v.place_key === pl.key).flatMap((v) => t.m.stopsOf.get(v.id) || []) : [];
   return `<article class="place-card">
@@ -281,7 +311,7 @@ function renderPlace(t, key) {
     ${pl.private_note ? `<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>` : ''}
     ${stops.length ? `<ol class="stops">${stops.map((s, i) => `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${esc(s.title)}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('')}</ol>` : ''}
     ${pl.kind !== 'daytrip' ? placeLinks(pl) : ''}
-    ${visits.length ? `<ul class="visits">${visits.map((v) => `<li><a href="${withK(`/${t.trip.id}/days/${v.date}`)}">${longDate(v.date)}</a>${v.time ? `, ${clock(v.time)}` : ''}</li>`).join('')}</ul>` : ''}
+    ${visits.length ? `<ul class="visits">${visits.map((v) => `<li><a href="${withK(`${t.base}/days/${v.date}`)}">${longDate(v.date)}</a>${v.time ? `, ${clock(v.time)}` : ''}</li>`).join('')}</ul>` : ''}
     ${photos.length > 1 ? grid(photos, photos, 40) : ''}
   </div>${foot()}</div>`);
   document.title = `${pl.name} · ${t.trip.title}`;
@@ -292,20 +322,19 @@ function renderMissing(msg) {
 }
 
 function foot() {
-  return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/owner">Owner</a>' : ''}</footer>`;
+  const v = !ownerKey() && viewer();
+  return `<footer class="foot">Leigh &amp; Brian’s trips${ownerKey() ? ' · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
 }
 
 async function renderHome() {
-  if (!ownerKey()) {
-    shell(`<div class="wrap"><div class="empty"><p>Leigh &amp; Brian’s trip scrapbooks.</p><p style="margin-top:8px">Trips are shared by private link. If someone sent you one, open it from their message.</p></div>${foot()}</div>`);
-    return;
-  }
+  if (!ownerKey() && !viewer()) return renderSignIn();
   shell('<div class="wrap"><p class="loading">Loading…</p></div>');
   try {
     const { trips } = await api('/trips');
+    const owner = !!ownerKey();
     shell(`<div class="wrap"><header class="trip-head"><h1>Trips</h1></header><div class="main">${trips.map((tr) => `<a class="day-card" href="/${tr.id}">
-      <div class="when">${tr.share_key ? 'Shared by link' : 'Private'}</div><h2>${esc(tr.short_title || tr.title)}</h2><div class="detail">${esc(tr.title)}</div></a>`).join('') || '<p class="empty">No trips yet.</p>'}</div>${foot()}</div>`);
-  } catch (e) { renderError(e); }
+      <div class="when">${owner ? (tr.people ? `${tr.people} ${tr.people === 1 ? 'person' : 'people'} can see this` : 'Only you') : esc(tr.start_date.slice(0, 4))}</div><h2>${esc(tr.short_title || tr.title)}</h2><div class="detail">${esc(tr.title)}</div></a>`).join('') || `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`}</div>${foot()}</div>`);
+  } catch (e) { if (e.status === 401 && !ownerKey()) { localStorage.removeItem(VIEWER); return renderSignIn(); } renderError(e); }
 }
 
 function renderOwner() {
@@ -320,8 +349,19 @@ function renderOwner() {
   </div>${foot()}</div>`);
 }
 
+function renderSignIn(msg = '') {
+  shell(`<div class="wrap"><header class="trip-head"><h1>Sign in</h1></header><div class="main" style="max-width:420px">
+    <p>Sign in with the name and password Leigh gave you. You’ll stay signed in on this device.</p>
+    <form id="signIn" style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+      <label class="detail" for="vn">Name</label><input id="vn" name="name" autocomplete="username" autocapitalize="words" required>
+      <label class="detail" for="vp">Password</label><input id="vp" name="password" type="password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Sign in</button><p class="detail" id="signMsg" role="status">${esc(msg)}</p></form>
+  </div>${foot()}</div>`);
+  document.title = 'Sign in · Travel';
+}
+
 function renderError(e) {
-  if (e.status === 404) return renderMissing('This link isn’t working. Ask Leigh for a new one.');
+  if (e.status === 404) return renderMissing(viewer() && !ownerKey() ? 'You don’t have access to this trip. Ask Leigh.' : 'There’s no trip here.');
   if (e.status === 401) return renderMissing('That owner key didn’t work.');
   renderMissing('Couldn’t load this page. Check your connection and try again.');
 }
@@ -386,27 +426,26 @@ function openViewer(list, i) {
 
 document.addEventListener('contextmenu', (e) => { if (e.target.tagName === 'IMG') e.preventDefault(); });
 
-function showShare(on) {
-  document.getElementById('shareRow').hidden = !on;
-  const b = document.querySelector('[data-act="reveal"]');
-  b.textContent = on ? 'Hide link' : 'Show link'; b.setAttribute('aria-expanded', String(on));
-}
-
 document.addEventListener('click', async (e) => {
   const v = e.target.closest('[data-view]');
   if (v) { openViewer(viewerLists[Number(v.dataset.view)], Number(v.dataset.i) || 0); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'copy') {
     const text = document.getElementById('shareLink').textContent;
-    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { showShare(true); e.target.textContent = 'Select and copy the link above'; }
+    try { await navigator.clipboard.writeText(text); e.target.textContent = 'Copied'; } catch { document.getElementById('personMsg').textContent = text; }
     return;
   }
-  if (act === 'reveal') { showShare(document.getElementById('shareRow').hidden); return; }
-  if (act === 'share' || act === 'unshare') {
-    if (act === 'share' && state.trip.share && !confirmSoft(e.target, 'The old link will stop working. Tap again to make a new one.')) return;
-    if (act === 'unshare' && !confirmSoft(e.target, 'Tap again: the link, its pages and photos stop working.')) return;
-    await api(`/trips/${state.tripId}/share`, { method: act === 'share' ? 'POST' : 'DELETE' });
-    state.trip = null; route();
+  if (act === 'remove') {
+    const b = e.target.closest('[data-act]');
+    if (!confirmSoft(b, 'Tap again to remove')) return;
+    const r = await api(`/trips/${state.tripId}/people/${encodeURIComponent(b.dataset.id)}?city=${encodeURIComponent(b.dataset.city)}`, { method: 'DELETE' });
+    state.people = r.people; route();
+    return;
+  }
+  if (act === 'signout') {
+    await api('/login', { method: 'DELETE' }).catch(() => {});
+    localStorage.removeItem(VIEWER); state.trip = null; state.tripId = null;
+    history.pushState(null, '', '/'); route();
     return;
   }
   if (act === 'forget') { localStorage.removeItem(OWNER_KEY); route(); return; }
@@ -428,6 +467,31 @@ function confirmSoft(btn, msg) {
 }
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'signIn') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('button'); btn.disabled = true;
+    try {
+      const r = await api('/login', { method: 'POST', json: { name: f.name.value, password: f.password.value } });
+      localStorage.setItem(VIEWER, JSON.stringify(r));
+      state.trip = null; state.tripId = null; route();
+    } catch (err) {
+      btn.disabled = false;
+      document.getElementById('signMsg').textContent = err.status === 401 || err.status === 429 ? err.message : 'Couldn’t sign in. Check your connection and try again.';
+    }
+    return;
+  }
+  if (e.target.id === 'addPerson') {
+    e.preventDefault();
+    const f = e.target;
+    const t = state.view;
+    try {
+      const r = await api(`/trips/${state.tripId}/people`, { method: 'POST', json: { name: f.name.value, password: f.password.value, city: t?.city || '' } });
+      state.people = r.people; route();
+      document.getElementById('personMsg').textContent = `Added. Send them the link and their password.`;
+    } catch (err) { document.getElementById('personMsg').textContent = err.message; }
+    return;
+  }
   if (e.target.id !== 'keyForm') return;
   e.preventDefault();
   const key = document.getElementById('ok').value.trim();
@@ -445,24 +509,42 @@ document.addEventListener('submit', async (e) => {
 
 window.addEventListener('popstate', (e) => { if (!e.state?.viewer && !document.querySelector('.viewer')) route(); });
 
+const slug = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// A city view: the same trip cut down to that city's days, and Favorites from those days.
+function scope(t, citySlug) {
+  if (!citySlug) return { ...t, base: `/${t.trip.id}`, city: null };
+  const days = t.days.filter((d) => d.city && slug(d.city) === citySlug);
+  if (!days.length) return null;
+  const dates = new Set(days.map((d) => d.date));
+  const visits = t.visits.filter((v) => dates.has(v.date));
+  const keys = new Set(visits.map((v) => v.place_key).filter(Boolean));
+  return { ...t, days, visits, places: t.places.filter((p) => keys.has(p.key)),
+    trip: { ...t.trip, title: `${days[0].city} · ${t.trip.title}`, start: days[0].date },
+    base: `/${t.trip.id}/${citySlug}`, city: days[0].city };
+}
+
 async function route() {
   viewerLists = [];
-  const params = new URLSearchParams(location.search);
   // GitHub Pages' 404 fallback keeps the path; nothing to restore.
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (!parts.length) return renderHome();
   if (parts[0] === 'owner') return renderOwner();
 
   const tripId = parts[0];
-  state.k = params.get('k');
   if (state.tripId !== tripId || !state.trip) {
-    state.tripId = tripId; state.trip = null;
+    state.tripId = tripId; state.trip = null; state.people = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
-      state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}${state.k ? `?k=${encodeURIComponent(state.k)}` : ''}`));
-    } catch (err) { state.tripId = null; return renderError(err); }
+      state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
+    } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
+    if (state.trip.viewer === 'owner') loadPeople();
   }
-  const t = state.trip;
+  let city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
+  if (!city && state.trip.cities?.length === 1) city = state.trip.cities[0]; // a friend allowed one city
+  const t = scope(state.trip, city);
+  if (!t) return renderMissing('That city isn’t part of this trip.');
+  state.view = t;
   if (parts[1] === 'days' && parts[2]) return renderDay(t, parts[2]);
   if (parts[1] === 'places' && parts[2]) return renderPlace(t, parts[2]);
   if (parts[1] === 'places') return renderFavorites(t);
