@@ -91,7 +91,13 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .city-main .city-head { margin-bottom: 12px; }
 .day-card { display: block; border-top: 1px solid var(--line); padding: 16px 0 18px; text-decoration: none; color: var(--ink); }
 .day-card .when { font-size: 15px; color: var(--muted); }
-.day-card h2 { font-size: 22px; font-weight: 750; line-height: 1.2; margin-top: 2px; }
+.day-card h2 { font-size: 22px; font-weight: 750; line-height: 1.2; margin-top: 2px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+/* The whole row opens the day: a chevron says so, and on hover the title turns link blue and the photos dim a touch. */
+.day-card .chev { flex: none; font-weight: 400; }
+@media (hover: hover) {
+  .day-card:hover h2, .day-card:hover .chev { color: var(--blue); }
+  .day-card:hover .thumbs img { opacity: .88; }
+}
 .thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
 .thumbs .tile { aspect-ratio: 1; border-radius: var(--r-input); overflow: hidden; position: relative; background: var(--control); display: block; }
 .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }

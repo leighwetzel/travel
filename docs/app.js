@@ -213,7 +213,7 @@ function dayCard(t, d) {
     j === 3 && ps.length > 4 ? `<span class="more m4">+${ps.length - 3}</span>` : ''}${j === 5 && ps.length > 6 ? `<span class="more m6">+${ps.length - 5}</span>` : ''}</span>`;
   return `<a class="day-card" href="${withK(`${t.base}/days/${d.date}`)}">
     <div class="when">Day ${d.n} · ${longDate(d.date)}${d.draft ? ' · <span class="draft-tag">Draft</span>' : ''}</div>
-    <h2>${esc(d.title || d.short || d.city)}</h2>
+    <h2><span>${esc(d.title || d.short || d.city)}</span><span class="chev" aria-hidden="true">›</span></h2>
     ${ps.length ? `<div class="thumbs" aria-hidden="true">${ps.slice(0, 6).map(tile).join('')}</div>` : ''}
   </a>`;
 }
