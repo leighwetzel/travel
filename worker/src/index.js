@@ -331,6 +331,7 @@ async function tripsList(env, who) {
     const tc = tripCovers.results.find((ph) => ph.trip_id === t.id && ph.id === t.cover_photo && seen(ph));
     const row = {
       id: t.id, title: t.title, short_title: t.short_title, start_date: t.start_date, end_date: t.end_date,
+      ...(ds.length ? { day_count: ds.length } : {}), // no days yet (all drafts): left out, so the card counts from the dates
       cover: tc?.id ?? countries.find((c) => c.photo)?.photo ?? null, countries,
     };
     if (row.cover || countries.some((c) => c.photo)) row.photo_query = `t=${await makePhotoToken(env, t.id, owner ? 'owner' : 'viewer')}`;
