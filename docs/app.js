@@ -240,12 +240,11 @@ function renderDays(t) {
   const run = stays.find((r) => r.days[0].date === from) || stays[0];
   const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
   const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">‹ ${esc(state.trip.trip.title)}</a></nav>`}
-    <div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><span>${runMeta({ ...run, days })}</span></div>
-    ${favLink(run)}
+    ${stayHead(run, days)}
     ${days.map((d) => dayCard(t, d)).join('')}
     ${scoped ? '' : cityPager(run)}`;
   const nav = scoped ? '' : cityNav(t, run, root);
-  shell(`<div class="wrap${root ? ' trip-root' : ''}">${tripHeader(t, 'days')}<div class="cols">${nav}<div class="main city-main">${main}</div></div>${foot()}</div>`);
+  shell(`<div class="wrap${root ? ' trip-root' : scoped ? '' : ' stay-page'}">${tripHeader(t, 'days')}<div class="cols">${nav}<div class="main city-main">${main}</div></div>${foot()}</div>`);
   fillFavLinks();
   document.title = `${root ? state.trip.trip.title : `${run.city} · ${state.trip.trip.title}`} · Travel`;
 }
@@ -306,9 +305,9 @@ function renderDay(t, date) {
   const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${state.trip.trip.id}`}/days/${x.date}`);
   // Up: this stay's page when it has more than this one day, else the trip.
   const up = scoped ? null : run.city && run.days.length > 1 ? { href: cityHref(run), label: run.city } : { href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title };
-  shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
+  shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
     ${up ? `<nav class="crumbs back"><a href="${up.href}">‹ ${esc(up.label)}</a></nav>` : ''}
-    ${run.days.length === 1 && run.city ? `<div class="city-head"><h2>${esc(run.city)}</h2><span>${runMeta(run)}</span></div>` : ''}
+    ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
     <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
     ${body || '<p class="empty">Nothing here yet.</p>'}
     <nav class="daypager" aria-label="Other days">
@@ -316,6 +315,7 @@ function renderDay(t, date) {
       ${next ? `<a href="${dayHref(next)}">Day ${next.n} ›</a>` : '<span></span>'}
     </nav></div></div>${foot()}</div>`);
   document.title = `Day ${d.n} · ${t.trip.title}`;
+  fillFavLinks();
 }
 
 function renderFavorites(t) {
@@ -402,10 +402,14 @@ const runCountry = (r) => r.days.find((d) => d.country)?.country || null;
 
 // "Our 7 favorites in Reykjavík ›" on a stay page, only when the city has favorites (Leigh, Dec 17). The
 // stay page draws without it, then favorites load in the background and fill the link in.
+// A stay's heading: the city, then one line with its dates and, once loaded, its favorites (Leigh, Dec 17).
+function stayHead(run, days) {
+  return `<div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><p class="stay-meta">${runMeta({ ...run, days })}${favLink(run)}</p></div>`;
+}
 function favLink(run) {
   const country = runCountry(run);
   if (!country || !run.city) return '';
-  return `<p class="fav-link" data-country="${esc(country)}" data-city="${esc(run.city)}" hidden></p>`;
+  return `<span class="fav-link" data-country="${esc(country)}" data-city="${esc(run.city)}" hidden></span>`;
 }
 async function fillFavLinks() {
   const els = [...document.querySelectorAll('.fav-link[data-city]')];
@@ -416,7 +420,7 @@ async function fillFavLinks() {
     const { country, city } = el.dataset;
     const n = favsIn(country, city).length;
     if (!n) continue;
-    el.innerHTML = `<a href="${withK(cityUrl(country, city))}">Our ${n === 1 ? 'favorite' : `${n} favorites`} in ${esc(city)} ›</a>`;
+    el.innerHTML = ` · <a href="${withK(cityUrl(country, city))}">${n === 1 ? '1 favorite' : `${n} favorites`}</a>`;
     el.hidden = false;
   }
 }
