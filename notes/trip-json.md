@@ -53,5 +53,6 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   line there, so name the voyage in it (for example "Fiji Transpacific Cruise"). A trip loaded early for that
   needs only `trip` and `days` (`places`, `items` and `photos` can be empty).
 - **Draft days**: `"draft": true` on a day hides it, and everything on it, from friends until Leigh presses
-  Publish on the trip page. It applies only when the day is first loaded.
+  Publish on the trip page. A later load never hides a published day again; removing `"draft"` from a day
+  publishes it.
 - **Removed items** (gone from a later trip.json) are hidden, not deleted.
