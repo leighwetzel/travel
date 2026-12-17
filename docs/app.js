@@ -399,12 +399,11 @@ const sameCity = (x, country, city) => x.country && x.city && slug(x.country) ==
 const favsIn = (country, city) => (state.favs?.places || []).filter((p) => sameCity(p, country, city));
 const runCountry = (r) => r.days.find((d) => d.country)?.country || null;
 
-// "Our 7 favorites in Reykjavík ›" on a stay page: favorites from every trip, not just this one.
+// "Our favorites in Reykjavík ›" on a stay page: a plain link to the city page, so the trip never loads favorites.
 function favLink(run) {
   const country = runCountry(run);
-  const fs = country && run.city ? favsIn(country, run.city) : [];
-  if (!fs.length) return '';
-  return `<p class="fav-link"><a href="${withK(cityUrl(country, run.city))}">Our ${fs.length === 1 ? 'favorite' : `${fs.length} favorites`} in ${esc(run.city)} ›</a></p>`;
+  if (!country || !run.city) return '';
+  return `<p class="fav-link"><a href="${withK(cityUrl(country, run.city))}">Our favorites in ${esc(run.city)} ›</a></p>`;
 }
 
 function favCard(p, sub) {
@@ -877,9 +876,7 @@ async function route() {
     state.tripId = tripId; state.trip = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
-      // The trip page still works without favorites (its "Our favorites in …" links are left out).
-      const [trip, favs] = await Promise.all([api(`/trips/${encodeURIComponent(tripId)}`), loadFavs().catch(() => null)]);
-      state.trip = model(trip); state.favs = favs;
+      state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
   }
   let city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
