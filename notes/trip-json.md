@@ -43,6 +43,8 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
   the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a
   screenshot taken from a video months later.
+- **Country photos**: `"country_covers": { "Japan": "IMG_3171.jpeg" }` in `trip` picks the photo on that country's
+  card in Countries Visited. Without one, the card uses the cover of the country's best-rated place.
 - **Country** is required on every place and on every day except days at sea (Leigh, Dec 16, 2026). A place on a ship
   (its cabin, its restaurants) uses `"country": "At sea"`. Country groups trips on the homepage's By place view. `load-trip.mjs` refuses a trip.json that leaves one out and lists
   each. Trips loaded before this rule show Leigh a "Needs a country" tag on the homepage until reloaded.
