@@ -62,6 +62,13 @@ async function route(request, env, url) {
     return json({ trips: await tripsList(env, who) }, 200, { 'Cache-Control': 'no-store' });
   }
 
+  // GET /favorites -> places rated 4 stars and up from every trip this person can see, for city and country pages
+  if (m === 'GET' && parts[0] === 'favorites' && parts.length === 1) {
+    const who = await person(request, env);
+    if (!who) throw new HttpError(401, 'Sign in');
+    return json(await favorites(env, who), 200, { 'Cache-Control': 'no-store' });
+  }
+
   // GET /trips/:id -> the whole trip, shaped for whoever is asking
   if (m === 'GET' && parts[0] === 'trips' && parts.length === 2) {
     const a = await access(request, env, url, parts[1]);
@@ -207,7 +214,7 @@ async function tripView(env, tripId, a) {
   const owner = a.role === 'owner';
   const [trip, days, places, visits, moments, photos] = await Promise.all([
     env.DB.prepare('SELECT * FROM trips WHERE id = ?').bind(tripId).first(),
-    env.DB.prepare('SELECT date, tz, city, title, short, draft FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
+    env.DB.prepare('SELECT date, tz, city, country, title, short, draft FROM days WHERE trip_id = ? ORDER BY date').bind(tripId).all(),
     env.DB.prepare('SELECT * FROM places WHERE trip_id = ? ORDER BY name').bind(tripId).all(),
     env.DB.prepare(`SELECT id, date, time, sort, kind, title, detail, place_key, parent_id FROM visits
                      WHERE trip_id = ? AND removed = 0 ORDER BY date, sort, time`).bind(tripId).all(),
@@ -333,6 +340,78 @@ async function tripsList(env, who) {
     out.push(row);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- favorites across trips
+
+// A place's city is the city of the day it was visited (a place's area can be a neighborhood: Chelsea is
+// New York). Friends see only what tripView() would show them: days they can see, of trips that have started,
+// and the same place fields (never private_note).
+async function favorites(env, who) {
+  const owner = who.role !== 'viewer';
+  const [trips, rows, access, shots, days] = await Promise.all([
+    env.DB.prepare('SELECT id, title, short_title, start_date FROM trips').all(),
+    env.DB.prepare(`SELECT p.trip_id, p.key, p.name, p.kind, p.type, p.area, p.country, p.website, p.map_url, p.stars,
+        p.include_in_guides, p.cover_photo, d.date, d.tz, d.city, d.country AS day_country, d.draft, ph.taken_local AS cover_taken
+        FROM places p JOIN visits v ON v.trip_id = p.trip_id AND v.place_key = p.key AND v.removed = 0
+        JOIN days d ON d.trip_id = v.trip_id AND d.date = v.date
+        LEFT JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
+        WHERE p.kind != 'travel' AND (p.include_in_guides = 1 OR (p.include_in_guides IS NULL AND p.stars >= 4))
+        ORDER BY d.date`).all(),
+    owner || who.all_trips ? Promise.resolve({ results: [] })
+      : env.DB.prepare('SELECT trip_id, city FROM viewer_access WHERE person_id = ?').bind(who.id).all(),
+    // A place with no cover photo set uses its first photo, as the trip pages do.
+    env.DB.prepare(`SELECT v.trip_id, v.place_key, ph.id, ph.taken_local FROM photos ph
+        JOIN visits v ON v.trip_id = ph.trip_id AND v.id = ph.visit_id AND v.removed = 0
+        WHERE ph.complete = 1 AND ph.hidden = 0 AND v.place_key IS NOT NULL ORDER BY ph.taken_local`).all(),
+    env.DB.prepare('SELECT trip_id, date, tz, city, country, draft FROM days ORDER BY trip_id, date').all(),
+  ]);
+  const tripOf = new Map(trips.results.map((t) => [t.id, t]));
+  const allowed = (r) => {
+    if (owner) return true;
+    if (r.draft || tripOf.get(r.trip_id).start_date > todayIn(r.tz)) return false;
+    if (who.all_trips) return true;
+    const a = access.results.filter((x) => x.trip_id === r.trip_id);
+    return a.some((x) => x.city === '' || (r.city && x.city === slug(r.city)));
+  };
+  const seen = new Map(); // trip:key -> place, from its first visit this person can see
+  const dates = new Map(); // trip -> days this person can see (a cover photo must be from one)
+  for (const r of rows.results) {
+    if (!allowed(r)) continue;
+    if (!dates.has(r.trip_id)) dates.set(r.trip_id, new Set());
+    dates.get(r.trip_id).add(r.date);
+    const id = `${r.trip_id}:${r.key}`;
+    if (seen.has(id) || isSea(r.city) || r.country === 'At sea') continue;
+    seen.set(id, r);
+  }
+  const ok = (trip, taken) => owner || dates.get(trip).has((taken || '').slice(0, 10));
+  const cover = (r) => r.cover_photo && r.cover_taken !== null && ok(r.trip_id, r.cover_taken) ? r.cover_photo
+    : shots.results.find((ph) => ph.trip_id === r.trip_id && ph.place_key === r.key && ok(r.trip_id, ph.taken_local))?.id ?? null;
+  const places = [...seen.values()].map((r) => ({
+    // A favorite's city and country are the day's it was visited (a day trip counts where we stayed), so city
+    // pages, stays and the trip page all agree. The place's own country is the fallback.
+    trip: r.trip_id, key: r.key, name: r.name, kind: r.kind, type: r.type, area: r.area, country: r.day_country || r.country,
+    city: r.city, date: r.date, stars: r.stars,
+    cover: cover(r),
+  }));
+  // Each trip's stays: runs of days in one city, from the days this person can see, the same runs the trip
+  // page makes. A city page links to each stay with its dates (?from=<first day>), so a trip that starts and
+  // ends in Paris shows two.
+  const stays = [];
+  let last = null;
+  for (const d of days.results) {
+    if (!tripOf.has(d.trip_id) || !allowed(d)) continue;
+    if (last && last.trip === d.trip_id && last.city === (d.city || '')) { last.to = d.date; continue; }
+    last = { trip: d.trip_id, city: d.city || '', country: d.country || null, from: d.date, to: d.date };
+    stays.push(last);
+  }
+  const ids = [...new Set([...places.map((p) => p.trip), ...stays.map((x) => x.trip)])];
+  const tripsOut = {};
+  for (const id of ids) {
+    const t = tripOf.get(id);
+    tripsOut[id] = { title: t.short_title || t.title, photo_query: `t=${await makePhotoToken(env, id, owner ? 'owner' : 'viewer')}` };
+  }
+  return { places, stays: stays.filter((x) => !isSea(x.city)), trips: tripsOut };
 }
 
 // ---------------------------------------------------------------- photo tokens
