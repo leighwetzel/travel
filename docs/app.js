@@ -246,6 +246,7 @@ function renderDays(t) {
     ${scoped ? '' : cityPager(run)}`;
   const nav = scoped ? '' : cityNav(t, run, root);
   shell(`<div class="wrap${root ? ' trip-root' : ''}">${tripHeader(t, 'days')}<div class="cols">${nav}<div class="main city-main">${main}</div></div>${foot()}</div>`);
+  fillFavLinks();
   document.title = `${root ? state.trip.trip.title : `${run.city} · ${state.trip.trip.title}`} · Travel`;
 }
 
@@ -399,11 +400,25 @@ const sameCity = (x, country, city) => x.country && x.city && slug(x.country) ==
 const favsIn = (country, city) => (state.favs?.places || []).filter((p) => sameCity(p, country, city));
 const runCountry = (r) => r.days.find((d) => d.country)?.country || null;
 
-// "Our favorites in Reykjavík ›" on a stay page: a plain link to the city page, so the trip never loads favorites.
+// "Our 7 favorites in Reykjavík ›" on a stay page, only when the city has favorites (Leigh, Dec 17). The
+// stay page draws without it, then favorites load in the background and fill the link in.
 function favLink(run) {
   const country = runCountry(run);
   if (!country || !run.city) return '';
-  return `<p class="fav-link"><a href="${withK(cityUrl(country, run.city))}">Our favorites in ${esc(run.city)} ›</a></p>`;
+  return `<p class="fav-link" data-country="${esc(country)}" data-city="${esc(run.city)}" hidden></p>`;
+}
+async function fillFavLinks() {
+  const els = [...document.querySelectorAll('.fav-link[data-city]')];
+  if (!els.length) return;
+  try { state.favs = await loadFavs(); } catch { return; } // no favorites, no link
+  for (const el of els) {
+    if (!el.isConnected) continue;
+    const { country, city } = el.dataset;
+    const n = favsIn(country, city).length;
+    if (!n) continue;
+    el.innerHTML = `<a href="${withK(cityUrl(country, city))}">Our ${n === 1 ? 'favorite' : `${n} favorites`} in ${esc(city)} ›</a>`;
+    el.hidden = false;
+  }
 }
 
 function favCard(p, sub) {
