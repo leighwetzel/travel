@@ -465,12 +465,14 @@ async function renderPlaces(countrySlug, citySlug) {
     head = `<nav class="crumbs" aria-label="Where"><a href="${withK(`/countries/${countrySlug}`)}">${esc(country)}</a></nav>
       <h1 class="place-h1">${esc(city)}</h1><div class="trip-pills">${pills}</div><p class="detail">${n}</p>`;
   } else {
-    // Every city we stayed in, in the order we first came, with how many favorites each has.
-    const cities = [...new Map([...staysHere, ...fs].filter((x) => x.city).map((x) => [slug(x.city), x.city])).values()];
+    // Cities with favorites, in the order we first came, with how many each has. No link to a city without
+    // favorites (Leigh, Dec 17).
+    const cities = [...new Map([...staysHere, ...fs].filter((x) => x.city).map((x) => [slug(x.city), x.city])).values()]
+      .filter((c) => favsIn(country, c).length);
     head = `<h1 class="place-h1">${esc(country)}</h1><p class="detail">${n}</p>
       <nav class="city-links" aria-label="Cities">${cities.map((c) => {
         const k = favsIn(country, c).length;
-        return `<a href="${withK(cityUrl(country, c))}"><span>${esc(c)}</span><span class="muted">${k ? `${k} favorite${k === 1 ? '' : 's'}` : 'No favorites yet'} ›</span></a>`;
+        return `<a href="${withK(cityUrl(country, c))}"><span>${esc(c)}</span><span class="muted">${k} favorite${k === 1 ? '' : 's'} ›</span></a>`;
       }).join('')}</nav>`;
   }
   const sub = (p) => [p.type, city ? (p.area !== p.city ? p.area : '') : p.city].filter(Boolean).join(' · ');
