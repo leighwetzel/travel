@@ -555,7 +555,7 @@ function upRow(t, owner, today) {
 }
 
 function tripRow(t, owner) {
-  const n = daysBetween(t.start_date, t.end_date) + 1;
+  const n = t.day_count ?? daysBetween(t.start_date, t.end_date) + 1; // the days in trip.json: a date-line crossing skips one
   const who = owner ? ` · ${t.people ? `${t.people} ${t.people === 1 ? 'person' : 'people'} can see this` : 'only you'}` : '';
   const also = t.countries.slice(1).map((c) => c.country).filter(Boolean);
   return `<a class="trip-row" href="/${esc(t.id)}"><span class="thumb" aria-hidden="true">${thumb(t, t.cover)}</span>
@@ -619,7 +619,7 @@ function renderRoute(t, tripStart) {
     const last = stops[stops.length - 1];
     if (last && last.name === name) last.to = d.date; else stops.push({ name, from: d.date, to: d.date });
   }
-  const n = t.days.length ? daysBetween(t.days[0].date, t.days[t.days.length - 1].date) + 1 : 0;
+  const n = t.days.length; // not first-to-last: a date-line crossing skips a date
   const wait = Math.max(1, daysBetween(todayIso(), tripStart));
   shell(`<div class="wrap"><header class="trip-head"><div><h1>${esc(t.trip.title)}</h1>
       <div class="trip-meta"><span class="tag">${monYear(t.trip.start)}</span>${n} ${n === 1 ? 'day' : 'days'} · starts in ${wait} ${wait === 1 ? 'day' : 'days'}</div></div></header>
