@@ -292,6 +292,9 @@ async function tripsList(env, who) {
   ]);
   const tripCovers = await env.DB.prepare(`SELECT id, trip_id, taken_local FROM photos
       WHERE complete = 1 AND hidden = 0 AND id IN (SELECT cover_photo FROM trips WHERE cover_photo IS NOT NULL)`).all();
+  // Country photos Leigh picked in trip.json (country_covers); they win over the best-rated place's cover.
+  const countryCovers = await env.DB.prepare(`SELECT c.trip_id, c.country, ph.id, ph.taken_local FROM country_covers c
+      JOIN photos ph ON ph.id = c.photo_id AND ph.complete = 1 AND ph.hidden = 0`).all();
 
   const out = [];
   for (const t of trips.results) {
@@ -322,7 +325,8 @@ async function tripsList(env, who) {
     const early = !owner && t.start_date > todayIn(days.results.find((d) => d.trip_id === t.id)?.tz);
     const seen = (ph) => owner || (!early && dates.has((ph.taken_local || '').slice(0, 10)));
     for (const c of countries) {
-      c.photo = covers.results.find((ph) => ph.trip_id === t.id && ph.country === c.country && seen(ph))?.id ?? null;
+      const pick = (list) => list.find((ph) => ph.trip_id === t.id && ph.country === c.country && seen(ph))?.id;
+      c.photo = pick(countryCovers.results) ?? pick(covers.results) ?? null;
     }
     const tc = tripCovers.results.find((ph) => ph.trip_id === t.id && ph.id === t.cover_photo && seen(ph));
     const row = {
