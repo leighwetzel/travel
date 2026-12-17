@@ -366,10 +366,10 @@ function renderPlace(t, key) {
   const landed = pl.country === 'At sea' ? null : visits.map((v) => state.trip.days.find((d) => d.date === v.date)).find((d) => d && !atSea(d.city));
   const country = landed ? landed.country || pl.country : pl.country;
   const city = landed ? landed.city : pl.area;
-  // Link to the country and city pages only when this place is one of their favorites (no links to empty pages).
-  const fav = isFavorite(pl) && landed && country && city;
-  const crumbs = [country && (fav ? `<a href="${withK(`/countries/${slug(country)}`)}">${esc(country)}</a>` : esc(country)),
-    city && (fav ? `<a href="${withK(cityUrl(country, city))}">${esc(city)}</a>` : esc(city))].filter(Boolean);
+  // Every place has a page, whatever its rating, so people can read why one was bad (Leigh, Dec 17). The
+  // breadcrumb links its country and city once favorites load, to each page that has favorites to show.
+  const crumbs = [country && `<span data-ctry="${esc(country)}">${esc(country)}</span>`,
+    city && `<span data-ctry="${esc(country || '')}" data-city="${esc(city)}">${esc(city)}</span>`].filter(Boolean);
   const tripHref = visits.length ? `${t.base}/days/${visits[0].date}` : t.base;
   shell(`<div class="wrap">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
     <div class="place-page">
@@ -383,6 +383,15 @@ function renderPlace(t, key) {
     <div class="from-trip"><div>From our trip</div><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
   </div>${foot()}</div>`);
   document.title = `${pl.name} · ${t.trip.title}`;
+  if (landed) linkCrumbs();
+}
+async function linkCrumbs() {
+  try { state.favs = await loadFavs(); } catch { return; }
+  for (const el of document.querySelectorAll('.crumbs [data-ctry]')) {
+    const { ctry, city } = el.dataset;
+    const has = city ? favsIn(ctry, city).length : (state.favs.places || []).some((p) => p.country && slug(p.country) === slug(ctry));
+    if (has && el.isConnected) el.outerHTML = `<a href="${withK(city ? cityUrl(ctry, city) : `/countries/${slug(ctry)}`)}">${esc(city || ctry)}</a>`;
+  }
 }
 
 // ---------------------------------------------------------------- city and country pages
