@@ -177,8 +177,10 @@ img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 .place-page .hero { display: block; padding: 0; border: 0; border-radius: var(--r-card); overflow: hidden; width: 100%; aspect-ratio: 3 / 2; background: var(--control); }
 .place-page .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .place-page h1 { font-size: 30px; font-weight: 750; line-height: 1.1; }
+.place-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.place-meta .detail { font-size: 15px; color: var(--muted); }
+.from-trip { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 15px; color: var(--muted); }
 .back { font-size: 17px; min-height: 44px; display: inline-flex; align-items: center; }
-.visits { margin: 0; padding-left: 20px; font-size: 17px; }
 
 /* Full-screen viewer */
 .viewer { position: fixed; inset: 0; background: #111; color: #fff; z-index: 50; display: flex; flex-direction: column; }

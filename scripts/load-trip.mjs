@@ -124,6 +124,14 @@ ON CONFLICT (id) DO UPDATE SET title = excluded.title, short_title = excluded.sh
   end_date = excluded.end_date, travelers = excluded.travelers, cover_photo = COALESCE(excluded.cover_photo, trips.cover_photo),
   updated_at = excluded.updated_at;`);
 
+// The photo for each country's card on the homepage (optional): "country_covers": { "<country>": "<file>" }.
+sql.push(`DELETE FROM country_covers WHERE trip_id = ${q(tripId)};`);
+for (const [country, file] of Object.entries(tr.country_covers || {})) {
+  const id = photos.find((p) => p.file === file)?.id;
+  if (!id) { console.warn(`! country_covers: no photo ${file} for ${country}`); continue; }
+  sql.push(`INSERT INTO country_covers (trip_id, country, photo_id) VALUES (${q(tripId)}, ${q(country)}, ${q(id)});`);
+}
+
 sql.push(`DELETE FROM days WHERE trip_id = ${q(tripId)} AND date NOT IN (${t.days.map((d) => q(d.date)).join(', ')});`);
 for (const d of t.days) {
   // "draft": true hides a new day from friends until Leigh publishes it on the site. A later load never hides a

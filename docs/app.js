@@ -258,9 +258,7 @@ function visitBody(t, v, photos, list) {
   if (sub) parts.push(`<div class="detail">${esc(sub)}</div>`);
   if (pl && v.detail && v.kind !== 'daytrip') parts.push(`<div class="detail">${esc(v.detail)}</div>`);
   if (pl?.kind === 'daytrip' && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
-  if (pl?.note) parts.push(`<p class="note">${esc(pl.note)}</p>`);
-  if (pl?.order_this) parts.push(`<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>`);
-  if (pl?.private_note) parts.push(`<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>`);
+  // The review (note, what to order) shows on the place's own page, not on the day (Leigh, Dec 17).
   if (stops.length) {
     parts.push(`<ol class="stops">${stops.map((s, i) => {
       const sp = t.m.photosOf.get(s.id) || [];
@@ -360,24 +358,40 @@ function renderPlace(t, key) {
   const photos = visits.flatMap(t.m.allPhotos);
   const cover = t.m.coverOf(pl);
   const stops = visits.flatMap((v) => t.m.stopsOf.get(v.id) || []);
-  // Breadcrumb = where it is; the pill = the trip it was part of, opening the day of the visit.
-  const crumbs = [pl.country, pl.area].filter(Boolean).map(esc);
+  // Place page (Leigh, Dec 17, option A): where it is, then name, stars and category above the photo; the
+  // review; the trip it was part of at the bottom, opening the day of the visit. No date links, no private note.
+  // The city and country are the first visit's on land, the same rule favorites() uses on the server, so the
+  // links open the pages that list this place. With no visit on land, the place's own area and country, unlinked.
+  const atSea = (c) => !c || /^at sea$/i.test(c);
+  const landed = pl.country === 'At sea' ? null : visits.map((v) => state.trip.days.find((d) => d.date === v.date)).find((d) => d && !atSea(d.city));
+  const country = landed ? landed.country || pl.country : pl.country;
+  const city = landed ? landed.city : pl.area;
+  // Every place has a page, whatever its rating, so people can read why one was bad (Leigh, Dec 17). The
+  // breadcrumb links its country and city once favorites load, to each page that has favorites to show.
+  const crumbs = [country && `<span data-ctry="${esc(country)}">${esc(country)}</span>`,
+    city && `<span data-ctry="${esc(country || '')}" data-city="${esc(city)}">${esc(city)}</span>`].filter(Boolean);
   const tripHref = visits.length ? `${t.base}/days/${visits[0].date}` : t.base;
   shell(`<div class="wrap">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
-    <div class="trip-pills"><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
     <div class="place-page">
+    <div class="place-head"><h1>${esc(pl.name)}</h1><div class="place-meta">${starsHtml(pl.stars)}${pl.type ? `<span class="detail">${esc(pl.type)}</span>` : ''}</div></div>
     ${cover ? `<button type="button" class="hero" data-view="${viewerLists.push(photos) - 1}" data-i="${Math.max(0, photos.indexOf(cover))}" aria-label="Open photos"><img src="${photoUrl(cover, 'large')}" alt="${esc(cover.alt || '')}" draggable="false"></button>` : ''}
-    <div class="title-row"><h1>${esc(pl.name)}</h1>${starsHtml(pl.stars)}</div>
-    ${pl.type ? `<div class="detail">${esc(pl.type)}</div>` : ''}
     ${pl.note ? `<p class="note">${esc(pl.note)}</p>` : ''}
     ${pl.order_this ? `<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>` : ''}
-    ${pl.private_note ? `<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>` : ''}
     ${stops.length ? `<ol class="stops">${stops.map((s, i) => `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${esc(s.title)}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('')}</ol>` : ''}
     ${pl.kind !== 'daytrip' ? placeLinks(pl) : ''}
-    ${visits.length ? `<ul class="visits">${visits.map((v) => `<li><a href="${withK(`${t.base}/days/${v.date}`)}">${longDate(v.date)}</a>${v.time ? `, ${clock(v.time)}` : ''}</li>`).join('')}</ul>` : ''}
     ${photos.length > 1 ? grid(photos, photos, 40) : ''}
+    <div class="from-trip"><div>From our trip</div><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
   </div>${foot()}</div>`);
   document.title = `${pl.name} · ${t.trip.title}`;
+  if (landed) linkCrumbs();
+}
+async function linkCrumbs() {
+  try { state.favs = await loadFavs(); } catch { return; }
+  for (const el of document.querySelectorAll('.crumbs [data-ctry]')) {
+    const { ctry, city } = el.dataset;
+    const has = city ? favsIn(ctry, city).length : (state.favs.places || []).some((p) => p.country && slug(p.country) === slug(ctry));
+    if (has && el.isConnected) el.outerHTML = `<a href="${withK(city ? cityUrl(ctry, city) : `/countries/${slug(ctry)}`)}">${esc(city || ctry)}</a>`;
+  }
 }
 
 // ---------------------------------------------------------------- city and country pages
