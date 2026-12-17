@@ -71,11 +71,10 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 /* Stay heading: city, then dates · favorites on one line. On a phone a stay or day page drops the big
    trip title and keeps a breadcrumb above its title: the trip, or Trip › City on a day inside a stay of
    several days (Leigh, Dec 17). The stay's city and the day's title are both 30px, on a phone and desktop. */
-.city-head h2 { font-size: 28px; font-weight: 750; line-height: 1.15; }
+.city-head h2 { font-size: 30px; font-weight: 750; line-height: 1.1; }
 .stay-meta { font-size: 15px; color: var(--muted); margin-top: 4px; }
 .stay-page .trip-head { display: none; }
 .stay-page .crumbs.back { margin-top: 8px; }
-.stay-page .city-head h2 { font-size: 30px; }
 @media (min-width: 900px) {
   .citynav, .citynav.root { display: flex; flex-direction: column; gap: 2px; flex: 0 0 250px; position: sticky; top: 12px; }
   .trip-root .city-main { display: flex; }
