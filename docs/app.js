@@ -211,14 +211,23 @@ function cityPager(run) {
 }
 
 function dayCard(t, d) {
-  const ps = t.m.dayPhotos(d.date);
+  // Photos in sections, one per stop (Leigh, Dec 17): the stop's name, then its thumbnails.
   // 6 thumbnails on a wide screen, 4 on a phone; each size has its own "+N".
-  const tile = (p, j) => `<span class="tile"><img src="${photoUrl(p, 'thumb')}" alt="" loading="lazy" draggable="false">${
+  const tile = (ps) => (p, j) => `<span class="tile"><img src="${photoUrl(p, 'thumb')}" alt="" loading="lazy" draggable="false">${
     j === 3 && ps.length > 4 ? `<span class="more m4">+${ps.length - 3}</span>` : ''}${j === 5 && ps.length > 6 ? `<span class="more m6">+${ps.length - 5}</span>` : ''}</span>`;
+  const sections = [];
+  for (const e of dayEntries(t, d.date)) {
+    if (!e.photos.length) continue;
+    const label = e.kind === 'visit' ? e.v.title : '';
+    const last = sections[sections.length - 1];
+    if (!label && last && !last.label) last.photos.push(...e.photos); // moments in a row share one section
+    else sections.push({ label, photos: [...e.photos] });
+  }
+  const strip = (ps) => `<div class="thumbs" aria-hidden="true">${ps.slice(0, 6).map(tile(ps)).join('')}</div>`;
   return `<a class="day-card" href="${withK(`${t.base}/days/${d.date}`)}">
     <div class="when">Day ${d.n} · ${longDate(d.date)}${d.draft ? ' · <span class="draft-tag">Draft</span>' : ''}</div>
     <h2>${esc(d.title || d.short || d.city)}</h2>
-    ${ps.length ? `<div class="thumbs" aria-hidden="true">${ps.slice(0, 6).map(tile).join('')}</div>` : ''}
+    ${sections.map((g) => `<div class="day-sec">${g.label ? `<div class="sec-name">${esc(g.label)}</div>` : ''}${strip(g.photos)}</div>`).join('')}
   </a>`;
 }
 
