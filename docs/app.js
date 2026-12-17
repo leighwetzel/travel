@@ -258,9 +258,7 @@ function visitBody(t, v, photos, list) {
   if (sub) parts.push(`<div class="detail">${esc(sub)}</div>`);
   if (pl && v.detail && v.kind !== 'daytrip') parts.push(`<div class="detail">${esc(v.detail)}</div>`);
   if (pl?.kind === 'daytrip' && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
-  if (pl?.note) parts.push(`<p class="note">${esc(pl.note)}</p>`);
-  if (pl?.order_this) parts.push(`<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>`);
-  if (pl?.private_note) parts.push(`<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>`);
+  // The review (note, what to order) shows on the place's own page, not on the day (Leigh, Dec 17).
   if (stops.length) {
     parts.push(`<ol class="stops">${stops.map((s, i) => {
       const sp = t.m.photosOf.get(s.id) || [];
@@ -360,22 +358,26 @@ function renderPlace(t, key) {
   const photos = visits.flatMap(t.m.allPhotos);
   const cover = t.m.coverOf(pl);
   const stops = visits.flatMap((v) => t.m.stopsOf.get(v.id) || []);
-  // Breadcrumb = where it is; the pill = the trip it was part of, opening the day of the visit.
-  const crumbs = [pl.country, pl.area].filter(Boolean).map(esc);
+  // Place page (Leigh, Dec 17, option A): where it is, then name, stars and category above the photo; the
+  // review; the trip it was part of at the bottom, opening the day of the visit. No date links, no private note.
+  const day = visits.length ? state.trip.days.find((d) => d.date === visits[0].date) : null;
+  const country = day?.country && day.country !== 'At sea' ? day.country : pl.country;
+  const city = day?.city && day.city !== 'At sea' ? day.city : pl.area;
+  // Link to the country and city pages only when this place is one of their favorites (no links to empty pages).
+  const fav = isFavorite(pl) && country && city;
+  const crumbs = [country && (fav ? `<a href="${withK(`/countries/${slug(country)}`)}">${esc(country)}</a>` : esc(country)),
+    city && (fav ? `<a href="${withK(cityUrl(country, city))}">${esc(city)}</a>` : esc(city))].filter(Boolean);
   const tripHref = visits.length ? `${t.base}/days/${visits[0].date}` : t.base;
   shell(`<div class="wrap">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
-    <div class="trip-pills"><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
     <div class="place-page">
+    <div class="place-head"><h1>${esc(pl.name)}</h1><div class="place-meta">${starsHtml(pl.stars)}${pl.type ? `<span class="detail">${esc(pl.type)}</span>` : ''}</div></div>
     ${cover ? `<button type="button" class="hero" data-view="${viewerLists.push(photos) - 1}" data-i="${Math.max(0, photos.indexOf(cover))}" aria-label="Open photos"><img src="${photoUrl(cover, 'large')}" alt="${esc(cover.alt || '')}" draggable="false"></button>` : ''}
-    <div class="title-row"><h1>${esc(pl.name)}</h1>${starsHtml(pl.stars)}</div>
-    ${pl.type ? `<div class="detail">${esc(pl.type)}</div>` : ''}
     ${pl.note ? `<p class="note">${esc(pl.note)}</p>` : ''}
     ${pl.order_this ? `<p class="order"><b>Order this:</b> ${esc(pl.order_this)}</p>` : ''}
-    ${pl.private_note ? `<p class="private"><b>Private note</b> (only you see this): ${esc(pl.private_note)}</p>` : ''}
     ${stops.length ? `<ol class="stops">${stops.map((s, i) => `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${esc(s.title)}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('')}</ol>` : ''}
     ${pl.kind !== 'daytrip' ? placeLinks(pl) : ''}
-    ${visits.length ? `<ul class="visits">${visits.map((v) => `<li><a href="${withK(`${t.base}/days/${v.date}`)}">${longDate(v.date)}</a>${v.time ? `, ${clock(v.time)}` : ''}</li>`).join('')}</ul>` : ''}
     ${photos.length > 1 ? grid(photos, photos, 40) : ''}
+    <div class="from-trip"><div>From our trip</div><a class="pill" href="${withK(tripHref)}">${esc(t.trip.short_title || t.trip.title)}</a></div>
   </div>${foot()}</div>`);
   document.title = `${pl.name} · ${t.trip.title}`;
 }
