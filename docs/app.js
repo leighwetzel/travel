@@ -532,7 +532,7 @@ async function renderHome() {
     <div class="up-list">${upcoming.map((t) => upRow(t, owner, today)).join('')}</div></section>`);
   if (past.length) secs.push(`<section class="home-sec"><h2>Past Trips <span>${past.length}</span></h2>${past.length > 1 ? seg : ''}
     ${byYear ? pastByYear(past, owner) : pastByRegion(past, owner)}</section>`);
-  const visited = countriesVisited(past);
+  const visited = countriesVisited(past); // a country counts once its trip is over (Leigh, Dec 17)
   if (visited) secs.push(visited);
   shell(`<div class="wrap home">${secs.join('') || `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`}${foot()}</div>`);
   document.title = 'Trips · Travel';
@@ -545,7 +545,7 @@ function upRow(t, owner, today) {
   const when = t.start_date > today ? `In ${daysBetween(today, t.start_date)} days` : 'Happening now';
   return `<${tag} class="trip-row"${linked ? ` href="/${esc(t.id)}"` : ''}><span class="thumb">${thumb(t, t.cover)}</span>
     <span class="c-body"><span class="c-name">${esc(tripName(t))}</span><span class="visit">${dateRange(t.start_date, t.end_date)}</span>
-    <span class="tag">${when}</span></span></${tag}>`;
+    <span class="tag">${when}</span>${needsCountry(t)}</span></${tag}>`;
 }
 
 function tripRow(t, owner) {
@@ -584,10 +584,10 @@ function countriesVisited(trips) {
   if (!all.size) return '';
   const fs = state.favs?.places || [];
   const list = [...all.values()].sort((a, b) => a.country.localeCompare(b.country));
-  const withFavs = list.filter((c) => fs.some((p) => p.country === c.country));
+  const withFavs = list.filter((c) => fs.some((p) => p.country && slug(p.country) === slug(c.country)));
   const none = list.filter((c) => !withFavs.includes(c)).map((c) => c.country);
   const cards = withFavs.map((c) => {
-    const mine = fs.filter((p) => p.country === c.country);
+    const mine = fs.filter((p) => p.country && slug(p.country) === slug(c.country));
     const cities = new Set(mine.map((p) => slug(p.city))).size;
     return `<a class="ctry-card" href="/countries/${slug(c.country)}"><span class="ctry-photo">${c.photo ? thumb(c.t, c.photo) : ''}</span>
       <span class="c-name">${esc(c.country)}</span><span class="visit">${mine.length} favorite${mine.length === 1 ? '' : 's'} · ${cities} ${cities === 1 ? 'city' : 'cities'}</span></a>`;
