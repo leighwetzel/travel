@@ -65,7 +65,8 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .cn-city { font-size: 20px; font-weight: 600; line-height: 1.2; }
 .cn-when { font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chev { font-size: 24px; color: var(--muted); text-align: right; }
-.crumbs.back { margin: 0; }
+.crumbs.back { margin: 0; gap: 6px; }
+.crumbs.back span { color: var(--muted); }
 .crumbs.back a { min-height: 44px; display: inline-flex; align-items: center; }
 /* Stay heading: city, then dates · favorites on one line. On a phone a stay or day page drops the big
    trip title and keeps only the "‹ trip" link above the city (Leigh, Dec 17). */
@@ -86,7 +87,7 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
   .citynav a[aria-current="page"] .cn-when { color: var(--blue); }
   .crumbs.back { display: none; }
   .stay-page .trip-head { display: flex; }
-  .stay-page .city-head h2 { font-size: 28px; }
+  .stay-page .city-head h2, .day-head.page-title h2 { font-size: 28px; }
   .trip-head h1 { font-size: 34px; }
   .trip-head { flex-direction: row; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
   .seg { min-width: 380px; }
@@ -115,15 +116,22 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 }
 
 /* One day */
-.day-head { padding: 4px 0 4px; }
+/* Day title: inside a stay of several days it is the page's title, styled like the city on a stay page,
+   with its date under it; under a one-day city's heading it is styled like a day row (Leigh, Dec 17). */
+.day-head { padding: 4px 0 4px; display: flex; flex-direction: column-reverse; }
+.day-head.page-title { flex-direction: column; }
 .day-head .when { font-size: 15px; color: var(--muted); }
-.day-head h2 { font-size: 25px; font-weight: 600; line-height: 1.15; margin-top: 2px; }
-.entry { border: 1px solid var(--line); border-radius: var(--r-card); padding: 14px 14px 16px; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; }
+.day-head h2 { font-size: 22px; font-weight: 750; line-height: 1.2; margin-top: 2px; }
+.day-head.page-title h2 { font-size: 30px; line-height: 1.1; margin: 0 0 4px; }
+/* A day's entries: no boxes, thin lines between, like the days on a stay page (Leigh, Dec 17). */
+.entries { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+.entry { border-top: 1px solid var(--line); padding: 16px 0 18px; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; }
 .entry.plain { padding-top: 10px; padding-bottom: 10px; }
 .entry .time { font-size: 14px; color: var(--muted); padding-top: 5px; white-space: nowrap; }
 .entry .body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.entry h3, .place-card h3 { font-size: 22px; font-weight: 750; line-height: 1.2; }
+.place-card h3 { font-size: 22px; font-weight: 750; line-height: 1.2; }
+.entry h3 { font-size: 20px; font-weight: 650; line-height: 1.2; } /* a size under the day title */
 .entry h3 a, .place-card h3 a { color: var(--ink); text-decoration: none; }
 .entry.plain h3 { font-size: 20px; font-weight: 600; }
 /* Stars: the design system's sunny yellow, a shade deeper so they read on white (Leigh asked for gold, Dec 15). */

@@ -239,7 +239,7 @@ function renderDays(t) {
   if (!stays.length) return renderMissing('That city isn’t part of this trip.');
   const run = stays.find((r) => r.days[0].date === from) || stays[0];
   const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
-  const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">‹ ${esc(state.trip.trip.title)}</a></nav>`}
+  const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">${esc(state.trip.trip.title)}</a></nav>`}
     ${stayHead(run, days)}
     ${days.map((d) => dayCard(t, d)).join('')}
     ${scoped ? '' : cityPager(run)}`;
@@ -304,12 +304,14 @@ function renderDay(t, date) {
   const prev = all[ai - 1], next = all[ai + 1];
   const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${state.trip.trip.id}`}/days/${x.date}`);
   // Up: this stay's page when it has more than this one day, else the trip.
-  const up = scoped ? null : run.city && run.days.length > 1 ? { href: cityHref(run), label: run.city } : { href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title };
+  // Breadcrumb, no arrows (Leigh, Dec 17): Trip › City inside a stay of several days, else just the trip.
+  const many = run.city && run.days.length > 1;
+  const up = scoped ? null : [{ href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title }, ...(many ? [{ href: cityHref(run), label: run.city }] : [])];
   shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
-    ${up ? `<nav class="crumbs back"><a href="${up.href}">‹ ${esc(up.label)}</a></nav>` : ''}
+    ${up ? `<nav class="crumbs back">${up.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : ''}
     ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
-    <div class="day-head"><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div><h2>${esc(d.title || d.short || d.city)}</h2></div>
-    ${body || '<p class="empty">Nothing here yet.</p>'}
+    <div class="day-head${many || !run.city ? ' page-title' : ''}"><h2>${esc(d.title || d.short || d.city)}</h2><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div></div>
+    ${body ? `<div class="entries">${body}</div>` : '<p class="empty">Nothing here yet.</p>'}
     <nav class="daypager" aria-label="Other days">
       ${prev ? `<a href="${dayHref(prev)}">‹ Day ${prev.n}</a>` : '<span></span>'}
       ${next ? `<a href="${dayHref(next)}">Day ${next.n} ›</a>` : '<span></span>'}
