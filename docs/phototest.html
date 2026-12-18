@@ -106,6 +106,7 @@ $('#pick').addEventListener('change', async (e) => {
   if (!files.length) return;
   e.target.disabled = true; // one batch at a time
   $('#copied').textContent = '';
+  try {
   for (const f of files) {
     const row = document.createElement('div'); row.className = 'row';
     row.innerHTML = '<img alt=""><div>Checking…</div>';
@@ -140,8 +141,10 @@ $('#pick').addEventListener('change', async (e) => {
     $('#summary').textContent = `${kept} of ${checked} JPEG${checked === 1 ? '' : 's'} kept ${checked === 1 ? 'its' : 'their'} time taken.${skipped ? ` ${skipped} not checked (not ${skipped === 1 ? 'a JPEG' : 'JPEGs'}).` : ''}`;
     $('#copyrow').hidden = false;
   }
-  e.target.value = ''; // so the same photos can be picked again
-  e.target.disabled = false;
+  } finally {
+    e.target.value = ''; // so the same photos can be picked again
+    e.target.disabled = false; // even if something above failed
+  }
 });
 $('#copy').addEventListener('click', async () => {
   const text = navigator.userAgent + '\n' + lines.join('\n');
