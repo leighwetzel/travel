@@ -13,7 +13,7 @@ friends open with a private link.
 - `docs/` the site: plain HTML, CSS and JavaScript, no build step, served by GitHub Pages. `404.html` is a
   copy of `index.html`, so addresses like `/iceland-2023/days/2023-08-12` load the app.
 - `worker/` the API (Cloudflare Worker `travel-api`): trip data from D1, photos from R2. Every access check is
-  `access()` in `worker/src/index.js`. Friends' pages are built from an allowlist; private notes never leave it.
+  `access()` in `worker/src/index.js`. Friends' pages are built from an allowlist.
 - `worker/migrations/` database tables (D1, plain SQL). Applied by the deploy workflow.
 - `scripts/load-trip.mjs` loads a trip folder (trip.json + photos/) into D1 and R2. Runs from
   travel-data's "Load a trip" workflow.

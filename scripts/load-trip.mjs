@@ -11,7 +11,7 @@
 //   node scripts/load-trip.mjs <folder> --remote     # the real ones (needs CLOUDFLARE_API_TOKEN)
 //   node scripts/load-trip.mjs <folder> --dry-run    # check the trip and write the SQL, upload nothing
 //
-// Plan fields always come from trip.json. Site-owned fields (stars, note, order_this, private_note,
+// Plan fields always come from trip.json. Site-owned fields (stars, note, order_this,
 // include_in_guides) are written only when trip.json has the key, so a later plan file without them
 // never wipes a review.
 
@@ -30,7 +30,7 @@ const workerDir = path.resolve(here, '../worker');
 const DB = 'travel';
 const BUCKET = 'travel-photos';
 const SIZES = { thumb: 400, large: 1800 };
-const SITE_FIELDS = ['stars', 'note', 'order_this', 'private_note', 'include_in_guides'];
+const SITE_FIELDS = ['stars', 'note', 'order_this', 'include_in_guides'];
 const PHOTO_EXT = /\.(jpe?g|heic|heif|png)$/i;
 
 const args = process.argv.slice(2);

@@ -13,7 +13,7 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
                 "title": "Red-eye in, Blue Lagoon, first night in Reykjavík", "short": "Blue Lagoon, Reykjavík" } ],
   "places": [ { "key": "sumac", "name": "Sumac", "kind": "eat", "type": "Lebanese", "area": "Reykjavík", "country": "Iceland",
                 "website": "https://sumac.is/", "map": null,
-                "stars": 5, "note": "…", "order_this": "…", "private_note": "…", "include_in_guides": null } ],
+                "stars": 5, "note": "…", "order_this": "…", "include_in_guides": null } ],
   "items":  [ { "id": "ice-d1-sumac", "date": "2023-08-12", "time": "18:30", "kind": "meal", "place": "sumac",
                 "title": "Dinner: Sumac", "detail": null, "parent": null, "sort": 4 } ],
   "moments": [ { "id": "ice-m1", "date": "2023-08-12", "time": "15:10", "caption": "…", "item": null, "by": "leigh" } ],
@@ -33,12 +33,11 @@ planner's handoff, nightly backups and the full export. `scripts/load-trip.mjs` 
   and a `sort` number. The day trip is rated as one card.
 - **Times** are local wall-clock `HH:MM` on that day, in the day's `tz` (an IANA zone). A date skipped by the
   date line simply has no day.
-- **Site-owned fields** (`stars`, `note`, `order_this`, `private_note`, `include_in_guides`) are written only
+- **Site-owned fields** (`stars`, `note`, `order_this`, `include_in_guides`) are written only
   when the key is present. Leave them out of a plan re-send and reviews are never touched. Plan fields are
   always replaced.
 - **Favorites** shows a place when `include_in_guides` is true, or when it's null and `stars` is 4 or 5.
-- **Private**: `private_note` is never sent to a friend's browser. Confirmation numbers, prices, seats and
-  payment dates don't belong in trip.json at all.
+- **Private**: confirmation numbers, prices, seats and payment dates don't belong in trip.json at all.
 - **Photos** sit next to trip.json in `photos/`. `item` ties a photo to a visit; photos with no item are grouped
   into moments by time (within about 30 minutes). Time taken comes from the photo itself. `cover: true` makes it
   the cover of that item's place. `taken` (`YYYY-MM-DDTHH:MM`, local) overrides a wrong date, such as a

@@ -7,7 +7,8 @@
 //     Every friend sees every trip and city (Leigh, Dec 18, 2026). The viewer_access table and people.all_trips
 //     are from older per-trip and per-city limits, and nothing reads them now.
 // Every access check goes through access() below.
-// Share responses are built from an allowlist of fields: private notes never leave the server for friends.
+// Share responses are built from an allowlist of fields, so nothing new reaches friends by accident.
+// places.private_note is left over from an old feature: nothing reads or writes it now (Leigh, Dec 18, 2026).
 
 const PHOTO_SIZES = { thumb: 'thumb.jpg', large: 'large.jpg' };
 const PHOTO_TOKEN_HOURS = 30 * 24; // 30 days, so photos keep loading in a tab left open for days (Leigh, Dec 18, 2026)
@@ -202,15 +203,11 @@ async function tripView(env, tripId, a) {
     name: a.who.name,
     trip: tripHead,
     days: dayRows,
-    places: places.results.filter((p) => owner || placeKeys.has(p.key)).map((p) => { // friends: only places on days they can see
-      const o = {
-        key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, country: p.country, website: p.website, map_url: p.map_url,
-        stars: p.stars, note: p.note, order_this: p.order_this, include_in_guides: p.include_in_guides,
-        cover_photo: p.cover_photo,
-      };
-      if (owner) o.private_note = p.private_note;
-      return o;
-    }),
+    places: places.results.filter((p) => owner || placeKeys.has(p.key)).map((p) => ({ // friends: only places on days they can see
+      key: p.key, name: p.name, kind: p.kind, type: p.type, area: p.area, country: p.country, website: p.website, map_url: p.map_url,
+      stars: p.stars, note: p.note, order_this: p.order_this, include_in_guides: p.include_in_guides,
+      cover_photo: p.cover_photo,
+    })),
     visits: visitRows,
     moments: moments.results
       .filter((mo) => (owner || mo.include_in_guides) && dates.has(mo.date))
@@ -299,7 +296,7 @@ async function tripsList(env, who) {
 
 // A place's city is the city of the day it was visited (a place's area can be a neighborhood: Chelsea is
 // New York). Friends see only what tripView() would show them: days they can see, of trips that have started,
-// and the same place fields (never private_note).
+// and the same place fields.
 async function favorites(env, who) {
   const owner = who.role !== 'viewer';
   const [trips, rows, shots, days] = await Promise.all([
