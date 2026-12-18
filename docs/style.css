@@ -173,7 +173,10 @@ img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 
 
 /* One place */
-.place-page { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+/* No city list beside a place, so its page is the trip page's main column, centered: 886px is that column at
+   full width (1200 - 32 padding - 250 city list - 32 gap) (Leigh, Dec 18). */
+.wrap.narrow { max-width: calc(886px + 32px); }
+.place-page { display: flex; flex-direction: column; gap: 10px; }
 .place-page .hero { display: block; padding: 0; border: 0; border-radius: var(--r-card); overflow: hidden; width: 100%; aspect-ratio: 3 / 2; background: var(--control); }
 .place-page .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .place-page h1 { font-size: 30px; font-weight: 750; line-height: 1.1; }

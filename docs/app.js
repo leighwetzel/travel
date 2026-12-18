@@ -371,7 +371,7 @@ function renderPlace(t, key) {
   const crumbs = [country && `<span data-ctry="${esc(country)}">${esc(country)}</span>`,
     city && `<span data-ctry="${esc(country || '')}" data-city="${esc(city)}">${esc(city)}</span>`].filter(Boolean);
   const tripHref = visits.length ? `${t.base}/days/${visits[0].date}` : t.base;
-  shell(`<div class="wrap">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
+  shell(`<div class="wrap narrow">${crumbs.length ? `<nav class="crumbs" aria-label="Where">${crumbs.join('<span aria-hidden="true">›</span>')}</nav>` : ''}
     <div class="place-page">
     <div class="place-head"><h1>${esc(pl.name)}</h1><div class="place-meta">${starsHtml(pl.stars)}${pl.type ? `<span class="detail">${esc(pl.type)}</span>` : ''}</div></div>
     ${cover ? `<button type="button" class="hero" data-view="${viewerLists.push(photos) - 1}" data-i="${Math.max(0, photos.indexOf(cover))}" aria-label="Open photos"><img src="${photoUrl(cover, 'large')}" alt="${esc(cover.alt || '')}" draggable="false"></button>` : ''}
