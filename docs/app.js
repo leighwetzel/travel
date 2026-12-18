@@ -24,6 +24,12 @@ const state = { trip: null, tripId: null };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ownerKey = () => localStorage.getItem(OWNER_KEY);
 const viewer = () => { try { return JSON.parse(localStorage.getItem(VIEWER)); } catch { return null; } };
+// Safari can clear a site's storage after days without a visit; ask it to keep ours, where Leigh's owner key is.
+// Asked once, when the key is saved. Not for friends: they needn't stay signed in (Leigh, Dec 18).
+// Safari decides on its own and says yes more readily to a Home Screen app. Harmless if refused.
+const keepKey = () => { navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist()).catch(() => {}); };
+const standalone = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 const withK = (href) => href; // links used to carry a share key; kept as the one place to add link state
 
 async function api(path, opts = {}) {
@@ -541,7 +547,7 @@ function renderMissing(msg) {
 
 function foot() {
   const v = !ownerKey() && viewer();
-  return `<footer class="foot">Leigh &amp; Brian’s Trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : ''}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
+  return `<footer class="foot">Leigh &amp; Brian’s Trips${ownerKey() ? ' · <a href="/people">People</a> · <a href="/owner">Owner</a>' : v ? '' : ' · <a href="/owner">Owner</a>'}${v ? ` · Signed in as ${esc(v.name)} · <button type="button" class="linkish" data-act="signout">Sign out</button>` : ''}</footer>`;
 }
 
 // ---------------------------------------------------------------- home: By place (default) and By year
@@ -705,9 +711,11 @@ function renderOwner() {
   const has = !!ownerKey();
   shell(`<div class="wrap"><header class="trip-head"><h1>Owner key</h1></header><div class="main" style="max-width:520px">
     ${has ? `<p>This browser has your owner key. You can see private trips and make share links.</p>
+      ${!iPhone() || standalone() ? '' : '<p class="detail">On your iPhone, add this site to your Home Screen (Share, then Add to Home Screen) and open it from there. Safari can forget sign-ins after a week without a visit; the Home Screen app keeps them. It has its own storage, so the first time, tap Owner at the bottom of its sign-in page and paste your key.</p>'}
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/">See trips</a><button type="button" class="danger" data-act="forget">Remove key from this browser</button></div>`
     : `<p>Paste the owner key from your password manager. It stays on this device.</p>
-      <form id="keyForm" style="display:flex;flex-direction:column;gap:10px"><label class="detail" for="ok">Owner key</label>
+      <form id="keyForm" style="display:flex;flex-direction:column;gap:10px">
+      <label class="detail" for="ok">Owner key</label>
       <input id="ok" type="password" autocomplete="current-password" required>
       <button class="primary" type="submit">Save</button><p class="detail" id="keyMsg" role="status"></p></form>`}
   </div>${foot()}</div>`);
@@ -715,7 +723,7 @@ function renderOwner() {
 
 function renderSignIn(msg = '') {
   shell(`<div class="wrap"><header class="trip-head"><h1>Sign in</h1></header><div class="main" style="max-width:420px">
-    <p>Sign in with the name and password Leigh gave you. You’ll stay signed in on this device.</p>
+    <p>Sign in with the name and password Leigh gave you.</p>
     <form id="signIn" style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
       <label class="detail" for="vn">Name</label><input id="vn" name="name" autocomplete="username" autocapitalize="words" required>
       <label class="detail" for="vp">Password</label><input id="vp" name="password" type="password" autocomplete="current-password" required>
@@ -882,11 +890,15 @@ document.addEventListener('submit', async (e) => {
   localStorage.setItem(OWNER_KEY, key);
   try {
     const who = await api('/whoami');
-    if (!who.owner) throw new Error('no');
+    if (!who.owner) throw Object.assign(new Error('no'), { status: 401 });
+    keepKey();
+    state.trip = null; state.tripId = null; // a trip opened as a friend has no draft days
     history.pushState(null, '', '/'); route();
-  } catch {
+  } catch (err) {
     localStorage.removeItem(OWNER_KEY);
-    msg.textContent = 'That key didn’t work. Check it and try again.';
+    // Only the server can say a key is wrong. If it couldn't be reached, the key stays in the box to try again.
+    msg.textContent = err.status === 401 ? 'That key didn’t work. Check it and try again.'
+      : 'Couldn’t check your key. It’s still in the box: check your connection and tap Save again.';
   }
 });
 

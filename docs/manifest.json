@@ -1,0 +1,22 @@
+{
+  "name": "Leigh & Brian’s Trips",
+  "short_name": "Travel",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png?v=1",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

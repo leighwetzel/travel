@@ -8,8 +8,8 @@ apps design system (white, xoleigh blue #2864B4 for links and selected states on
 - Any database change: a new numbered file in `worker/migrations/`, and paste the full SQL in the chat.
 - Trip ids, place keys and item ids never change once created (`notes/trip-json.md`).
 - Friends' responses are allowlisted in `tripView()`; add a field there only if friends may see it.
-- Friends see every trip and every city. Never add limits by trip or city (Leigh, Dec 18, 2026). Draft days and
-  private notes are still only Leigh's, and before a trip starts friends see only its route.
+- Friends see every trip and every city. Never add limits by trip or city (Leigh, Dec 18, 2026). Draft days are
+  still only Leigh's, and before a trip starts friends see only its route.
 - No Favorites tab on trips (Leigh, Dec 16, 2026): each city links to its page at `/countries/<country>/<city>`, with favorites
   from every trip as Restaurants, Things to Do, Hotels. `/<trip>/places` still works for old links.
 - Page names (Leigh, Dec 16, 2026), in chat, commits and code comments:
