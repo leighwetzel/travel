@@ -134,6 +134,10 @@ async function access(request, env, url, tripId) {
   if (!who) throw new HttpError(401, 'Sign in to see this trip.');
   const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(tripId).first();
   if (!trip) throw new HttpError(404, 'No such trip');
+  // Friends don't see a trip until it has a published day (Leigh, Dec 18): all drafts reads as no such trip.
+  if (who.role === 'viewer' && !(await env.DB.prepare('SELECT 1 FROM days WHERE trip_id = ? AND draft = 0 LIMIT 1').bind(tripId).first())) {
+    throw new HttpError(404, 'No such trip');
+  }
   return { role: who.role === 'viewer' ? 'viewer' : 'owner', who };
 }
 
@@ -250,6 +254,7 @@ async function tripsList(env, who) {
   for (const t of trips.results) {
     let ds = days.results.filter((d) => d.trip_id === t.id);
     if (!owner) ds = ds.filter((d) => !d.draft);
+    if (!owner && !ds.length) continue; // no published day yet: friends don't see the trip (Leigh, Dec 18)
     const dates = new Set(ds.map((d) => d.date));
     const placeCountry = {};
     for (const p of places.results) if (p.trip_id === t.id && p.area && p.country && !placeCountry[p.area]) placeCountry[p.area] = p.country;

@@ -327,14 +327,14 @@ function renderDay(t, date) {
   // Breadcrumb, no arrows (Leigh, Dec 17): Trip › City inside a stay of several days, else just the trip.
   const many = run.city && run.days.length > 1;
   const up = [{ href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title }, ...(many ? [{ href: cityHref(run), label: stayName(run) }] : [])];
-  // Phone: Trip › City › Day 2 of 5 at the top, and Trip › All 5 Tokyo days again above the pager, so a long
+  // Phone: Trip › City › Day 2 of 5 at the top, and Trip › All 5 Tokyo days (All 5 days of Tokyo Part 1) again above the pager, so a long
   // day needn't scroll back up (Leigh, Dec 18). Desktop hides both: the city list beside the day does this.
   const links = (list) => list.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>');
   const n = run.days.length;
   const at = many ? `<span aria-hidden="true">›</span><span class="here">Day ${run.days.findIndex((x) => x.date === date) + 1} of ${n}</span>` : '';
   // A trip can have several stretches at sea, so there the link counts only these days.
   const count = isSea(run.city) && staysIn(run.city).length > 1 ? `These ${n}` : n === 2 ? 'Both' : `All ${n}`;
-  const upAll = many ? [up[0], { href: up[1].href, label: `${count} ${isSea(run.city) ? 'days at sea' : `${stayName(run)} days`}` }] : up;
+  const upAll = many ? [up[0], { href: up[1].href, label: `${count} ${isSea(run.city) ? 'days at sea' : stayName(run) !== run.city ? `days of ${stayName(run)}` : `${run.city} days`}` }] : up;
   shell(`<div class="wrap stay-page">${tripHeader(t, 'days')}<div class="cols">${cityNav(t, run, false, date)}<div class="main">
     <nav class="crumbs back" aria-label="Breadcrumb">${links(up)}${at}</nav>
     ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
