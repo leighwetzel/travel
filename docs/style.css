@@ -80,15 +80,16 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .crumbs.back.bottom { margin-top: 4px; }
 .cn-days { display: none; }
 @media (min-width: 900px) {
-  .citynav, .citynav.root { display: flex; flex-direction: column; gap: 2px; flex: 0 0 250px; position: sticky; top: 12px; }
+  .citynav, .citynav.root { display: flex; flex-direction: column; gap: 2px; flex: 0 0 250px; position: sticky; top: 12px; max-height: calc(100vh - 210px); overflow-y: auto; } /* 210px: the trip title above it, so its last rows are on screen before you scroll */
+  .citynav > * { flex-shrink: 0; } /* a long list scrolls, its rows don't squeeze */
   .trip-root .city-main { display: flex; }
   .citynav a { display: block; min-height: 44px; padding: 8px 14px; border-radius: var(--r-btn); }
   .citynav .thumb, .citynav .chev { display: none; }
-  .citynav a[aria-current="page"] { background: var(--blue-tint); }
+  .citynav a[aria-current] { background: var(--blue-tint); }
   .cn-city { font-size: 17px; }
   .cn-when { font-size: 14px; }
-  .citynav a[aria-current="page"] .cn-city { font-weight: 750; }
-  .citynav a[aria-current="page"] .cn-when { color: var(--blue); }
+  .citynav a[aria-current] .cn-city { font-weight: 750; }
+  .citynav a[aria-current] .cn-when { color: var(--blue); }
   /* The open city on a day page lists its days under it; the day you're on is selected (Leigh, Dec 18). */
   .citynav .cn-days { display: flex; flex-direction: column; margin: 2px 0 8px 14px; border-left: 2px solid var(--line); }
   .citynav .cn-days a { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; min-height: 44px; padding: 6px 10px 6px 14px; border-radius: 0 var(--r-input) var(--r-input) 0; }
@@ -225,8 +226,6 @@ button.small { padding: 4px 10px; min-height: 32px; font-size: 14px; }
 .add-person { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 28px; }
 .add-person input, .add-person select { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .person { border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; margin-bottom: 12px; }
-.person .access { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
-.person .access li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .add-person [hidden] { display: none; }
 button.small { white-space: nowrap; }
 
