@@ -24,6 +24,10 @@ const state = { trip: null, tripId: null };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ownerKey = () => localStorage.getItem(OWNER_KEY);
 const viewer = () => { try { return JSON.parse(localStorage.getItem(VIEWER)); } catch { return null; } };
+// Safari can clear a site's storage after days without a visit; ask it to keep ours (sign-ins live there).
+// Safari decides on its own and says yes more readily to a Home Screen app. Harmless if refused.
+const keepSignedIn = () => { navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist()).catch(() => {}); };
+const standalone = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const withK = (href) => href; // links used to carry a share key; kept as the one place to add link state
 
 async function api(path, opts = {}) {
@@ -704,9 +708,12 @@ function renderOwner() {
   const has = !!ownerKey();
   shell(`<div class="wrap"><header class="trip-head"><h1>Owner key</h1></header><div class="main" style="max-width:520px">
     ${has ? `<p>This browser has your owner key. You can see private trips and make share links.</p>
+      ${standalone() ? '' : '<p class="detail">On your iPhone, add this site to your Home Screen (Share, then Add to Home Screen) and open it from there. Safari can forget sign-ins after a week without a visit; the Home Screen app keeps them. It has its own storage, so paste your key there once.</p>'}
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/">See trips</a><button type="button" class="danger" data-act="forget">Remove key from this browser</button></div>`
     : `<p>Paste the owner key from your password manager. It stays on this device.</p>
-      <form id="keyForm" style="display:flex;flex-direction:column;gap:10px"><label class="detail" for="ok">Owner key</label>
+      <form id="keyForm" style="display:flex;flex-direction:column;gap:10px">
+      <input class="sr-only" name="username" autocomplete="username" value="Leigh" tabindex="-1" aria-hidden="true">
+      <label class="detail" for="ok">Owner key</label>
       <input id="ok" type="password" autocomplete="current-password" required>
       <button class="primary" type="submit">Save</button><p class="detail" id="keyMsg" role="status"></p></form>`}
   </div>${foot()}</div>`);
@@ -856,6 +863,7 @@ document.addEventListener('submit', async (e) => {
     try {
       const r = await api('/login', { method: 'POST', json: { name: f.name.value, password: f.password.value } });
       localStorage.setItem(VIEWER, JSON.stringify(r));
+      keepSignedIn();
       state.trip = null; state.tripId = null; route();
     } catch (err) {
       btn.disabled = false;
@@ -882,6 +890,7 @@ document.addEventListener('submit', async (e) => {
   try {
     const who = await api('/whoami');
     if (!who.owner) throw new Error('no');
+    keepSignedIn();
     history.pushState(null, '', '/'); route();
   } catch {
     localStorage.removeItem(OWNER_KEY);
@@ -932,4 +941,5 @@ async function route() {
   return renderDays(t);
 }
 
+if (ownerKey() || viewer()) keepSignedIn();
 route();
