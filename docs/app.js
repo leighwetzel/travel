@@ -29,6 +29,7 @@ const viewer = () => { try { return JSON.parse(localStorage.getItem(VIEWER)); } 
 // Safari decides on its own and says yes more readily to a Home Screen app. Harmless if refused.
 const keepKey = () => { navigator.storage?.persisted?.().then((p) => p || navigator.storage.persist()).catch(() => {}); };
 const standalone = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 const withK = (href) => href; // links used to carry a share key; kept as the one place to add link state
 
 async function api(path, opts = {}) {
@@ -710,7 +711,7 @@ function renderOwner() {
   const has = !!ownerKey();
   shell(`<div class="wrap"><header class="trip-head"><h1>Owner key</h1></header><div class="main" style="max-width:520px">
     ${has ? `<p>This browser has your owner key. You can see private trips and make share links.</p>
-      ${standalone() ? '' : '<p class="detail">On your iPhone, add this site to your Home Screen (Share, then Add to Home Screen) and open it from there. Safari can forget sign-ins after a week without a visit; the Home Screen app keeps them. It has its own storage, so the first time, tap Owner at the bottom of its sign-in page and paste your key.</p>'}
+      ${!iPhone() || standalone() ? '' : '<p class="detail">On your iPhone, add this site to your Home Screen (Share, then Add to Home Screen) and open it from there. Safari can forget sign-ins after a week without a visit; the Home Screen app keeps them. It has its own storage, so the first time, tap Owner at the bottom of its sign-in page and paste your key.</p>'}
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/">See trips</a><button type="button" class="danger" data-act="forget">Remove key from this browser</button></div>`
     : `<p>Paste the owner key from your password manager. It stays on this device.</p>
       <form id="keyForm" style="display:flex;flex-direction:column;gap:10px">
