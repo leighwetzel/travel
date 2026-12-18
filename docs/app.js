@@ -766,6 +766,46 @@ function openViewer(list, i) {
   draw();
 }
 
+// ---------------------------------------------------------------- photo passes
+
+// Photo addresses carry a pass that lasts 12 hours (PHOTO_TOKEN_HOURS in the Worker). An iPhone can keep a tab open
+// for days, so data with an old pass is fetched again: before a page draws (route), when the tab comes back, and
+// when a photo fails on a pass that has run out or is about to. A refresh redraws the page where it was scrolled.
+const PASS_MARGIN = 60 * 60 * 1000; // fetch again with under an hour left
+const REFRESH_GAP = 5 * 60 * 1000; // at most one refresh in 5 minutes, so a phone clock that's far off can't loop
+const passEnds = (q) => { const m = /(?:^|[?&])t=(\d+)\./.exec(q || ''); return m ? Number(m[1]) * 1000 : Infinity; };
+const passOld = (q) => passEnds(q) - Date.now() < PASS_MARGIN;
+const photoImgs = () => [...document.querySelectorAll('img')].filter((img) => img.src.startsWith(`${API}/photos/`));
+let refreshing = null;
+let refreshedAt = 0;
+function refreshPhotos() {
+  if (refreshing || Date.now() - refreshedAt < REFRESH_GAP) return;
+  refreshedAt = Date.now();
+  favsCache = { who: null, p: null, at: 0 };
+  refreshing = (async () => {
+    if (document.querySelector('.viewer')) {
+      // Leave the viewer open: take a fresh pass for this trip and retry its photos. The page under it redraws later.
+      if (!state.tripId) return;
+      const q = (await api(`/trips/${encodeURIComponent(state.tripId)}`)).photo_query;
+      if (state.trip) state.trip.photo_query = q;
+      for (const img of document.querySelectorAll('.viewer img')) img.src = img.src.replace(/\?.*$/, `?${q}`);
+      return;
+    }
+    const y = window.scrollY;
+    state.trip = null;
+    await route();
+    window.scrollTo(0, y);
+  })().catch(() => {}).finally(() => { refreshing = null; });
+}
+// <img> errors don't bubble, so listen in the capture phase.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img?.tagName === 'IMG' && img.src.startsWith(`${API}/photos/`) && passOld(img.src)) refreshPhotos();
+}, true);
+const checkPasses = () => { if (photoImgs().some((img) => passOld(img.src))) refreshPhotos(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkPasses(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkPasses(); }); // back from Safari's page cache
+
 // ---------------------------------------------------------------- events and routing
 
 document.addEventListener('contextmenu', (e) => { if (e.target.tagName === 'IMG') e.preventDefault(); });
@@ -905,6 +945,7 @@ async function route() {
   if (parts[0] === 'countries' && parts[1]) return renderPlaces(parts[1], parts[2]);
 
   const tripId = parts[0];
+  if (state.trip && passOld(state.trip.photo_query)) state.trip = null; // its photo pass is running out
   if (state.tripId !== tripId || !state.trip) {
     state.tripId = tripId; state.trip = null;
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
