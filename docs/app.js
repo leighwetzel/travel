@@ -195,7 +195,7 @@ function runHref(r) {
 }
 
 // The city list: the whole trip page on a phone, the left column on a wide screen.
-// On a day page (day = its date) the city it is in opens to list its days on a wide screen (Leigh, Dec 18).
+// The selected stay opens to list its days on a wide screen; on a day page (day = its date) that day is selected (Leigh, Dec 18).
 function cityNav(t, current, root, day) {
   const id = state.trip.trip.id;
   const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${id}`}/days/${x.date}`);
@@ -205,9 +205,10 @@ function cityNav(t, current, root, day) {
     const ph = r.days.map((d) => t.m.dayPhotos(d.date)[0]).find(Boolean);
     const first = r.days.find((d) => d.title && !d.title.startsWith(r.city));
     const sub = runMeta(r) + (r.days.length === 1 && first ? ` · ${esc(first.title)}` : '');
-    const open = day && r.days.length > 1 && r.days.some((d) => d.date === day);
-    // With its days listed, the city is the open section and the day is the current page.
-    return `<a href="${runHref(r)}" ${current && r.days[0].date === current.days[0].date ? `aria-current="${open ? 'true' : 'page'}"` : ''}>
+    const here = current && r.days[0].date === current.days[0].date;
+    const open = here && r.days.length > 1; // the selected stay lists its days, on its stay page too (Leigh, Dec 18)
+    // On a day page the city is the open section and the day is the current page.
+    return `<a href="${runHref(r)}" ${here ? `aria-current="${open && day ? 'true' : 'page'}"` : ''}>
       <span class="thumb">${ph ? `<img src="${photoUrl(ph, 'thumb')}" alt="" loading="lazy" draggable="false">` : ''}</span>
       <span class="cn-text"><span class="cn-city">${esc(stayName(r) || 'Other days')}</span><span class="cn-when">${sub}</span></span>
       <span class="chev" aria-hidden="true">›</span></a>${open ? dayList(r) : ''}`;
