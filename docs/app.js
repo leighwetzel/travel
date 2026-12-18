@@ -256,8 +256,7 @@ function visitBody(t, v, photos, list) {
   const sub = pl ? [pl.type, pl.area].filter(Boolean).join(' · ') : v.detail;
   const parts = [`<div class="title-row"><h3>${title}</h3>${pl ? starsHtml(pl.stars) : ''}</div>`];
   if (sub) parts.push(`<div class="detail">${esc(sub)}</div>`);
-  if (pl && v.detail && v.kind !== 'daytrip') parts.push(`<div class="detail">${esc(v.detail)}</div>`);
-  if (pl?.kind === 'daytrip' && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
+  if (pl && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
   // The review (note, what to order) shows on the place's own page, not on the day (Leigh, Dec 17).
   if (stops.length) {
     // A day trip's own photos (not taken at one stop) go above its stops, at the title's width, so they
@@ -287,8 +286,12 @@ function renderDay(t, date) {
   const di = t.days.findIndex((d) => d.date === date);
   if (di < 0) return renderMissing('That day isn’t part of this trip.');
   const d = t.days[di];
-  const list = t.m.dayPhotos(date); // the viewer swipes through the whole day in time order
-  const body = dayEntries(t, date).map((e) => {
+  const entries = dayEntries(t, date);
+  // The viewer swipes through the whole day in time order: photos taken that day, and any shown with its visits
+  // and stops that were taken on another date (a dinner that ran past midnight).
+  const list = [...new Set([...t.m.dayPhotos(date), ...entries.flatMap((e) => e.photos)])]
+    .sort((a, b) => (a.taken || '').localeCompare(b.taken || ''));
+  const body = entries.map((e) => {
     if (e.kind === 'moment') {
       return `<article class="entry moment"><div class="time">${clock(e.time)}</div><figure class="body" style="margin:0">
         ${grid(e.photos, list)}${e.caption ? `<figcaption>${esc(e.caption)}</figcaption>` : ''}</figure></article>`;
@@ -775,7 +778,7 @@ document.addEventListener('contextmenu', (e) => { if (e.target.tagName === 'IMG'
 
 document.addEventListener('click', async (e) => {
   const v = e.target.closest('[data-view]');
-  if (v) { openViewer(viewerLists[Number(v.dataset.view)], Number(v.dataset.i) || 0); return; }
+  if (v) { openViewer(viewerLists[Number(v.dataset.view)], Math.max(0, Number(v.dataset.i) || 0)); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'copy') {
     const text = document.getElementById('shareLink').textContent;
