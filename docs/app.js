@@ -394,7 +394,7 @@ function renderPlace(t, key) {
   const heroPhotos = !cover || photos.includes(cover) ? photos : [cover, ...photos];
   const stops = visits.flatMap((v) => t.m.stopsOf.get(v.id) || []);
   // Place page (Leigh, Dec 17, option A): where it is, then name, stars and category above the photo; the
-  // review; the trip it was part of at the bottom, opening the day of the visit. No date links, no private note.
+  // review; the trip it was part of at the bottom, opening the day of the visit. No date links.
   // The city and country are the first visit's on land, the same rule favorites() uses on the server, so the
   // links open the pages that list this place. With no visit on land, the place's own area and country, unlinked.
   const atSea = (c) => !c || /^at sea$/i.test(c);

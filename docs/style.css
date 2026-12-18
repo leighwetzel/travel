@@ -155,7 +155,6 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .order b { font-weight: 600; }
 .links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
 .links a { min-height: 44px; display: inline-flex; align-items: center; }
-.private { font-size: 15px; background: var(--control); border-radius: var(--r-small); padding: 8px 10px; }
 .stops { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .stops li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
 .stops .n { width: 26px; height: 26px; border-radius: 13px; background: var(--blue-tint); color: var(--blue); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
