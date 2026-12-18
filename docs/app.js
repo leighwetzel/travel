@@ -260,14 +260,17 @@ function visitBody(t, v, photos, list) {
   if (pl?.kind === 'daytrip' && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
   // The review (note, what to order) shows on the place's own page, not on the day (Leigh, Dec 17).
   if (stops.length) {
-    parts.push(`<ol class="stops">${stops.map((s, i) => {
+    // A day trip's own photos (not taken at one stop) go above its stops, at the title's width, so they
+    // don't read as part of the last stop (Leigh, Dec 18).
+    const own = t.m.photosOf.get(v.id) || [];
+    if (own.length) parts.push(grid(own, list));
+    // No stop numbers on the day, so stop photos line up with every other photo row (Leigh, Dec 18).
+    parts.push(`<ol class="stops day-stops">${stops.map((s) => {
       const sp = t.m.photosOf.get(s.id) || [];
       const spl = s.place_key ? t.m.places.get(s.place_key) : null;
       const name = spl ? `<a href="${withK(`${t.base}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
-      return `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
+      return `<li><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
     }).join('')}</ol>`);
-    const own = t.m.photosOf.get(v.id) || [];
-    if (own.length) parts.push(grid(own, list));
   } else if (photos.length) parts.push(grid(photos, list));
   if (pl && pl.kind !== 'daytrip') parts.push(placeLinks(pl));
   return parts.join('');

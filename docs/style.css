@@ -150,6 +150,8 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .stops b { font-size: 17px; font-weight: 600; }
 .stops b a { color: var(--ink); text-decoration: none; }
 .stops .grid { margin-top: 8px; }
+.day-stops { gap: 16px; margin-top: 12px; }
+.day-stops li { display: block; }
 .moment figcaption { font-size: 17px; }
 .daypager { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; font-size: 17px; }
 .daypager a { min-height: 44px; display: inline-flex; align-items: center; }
