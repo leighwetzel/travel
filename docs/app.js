@@ -260,18 +260,20 @@ function visitBody(t, v, photos, list) {
   const sub = pl ? [pl.type, pl.area].filter(Boolean).join(' · ') : v.detail;
   const parts = [`<div class="title-row"><h3>${title}</h3>${pl ? starsHtml(pl.stars) : ''}</div>`];
   if (sub) parts.push(`<div class="detail">${esc(sub)}</div>`);
-  if (pl && v.detail && v.kind !== 'daytrip') parts.push(`<div class="detail">${esc(v.detail)}</div>`);
-  if (pl?.kind === 'daytrip' && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
+  if (pl && v.detail) parts.push(`<div class="detail">${esc(v.detail)}</div>`);
   // The review (note, what to order) shows on the place's own page, not on the day (Leigh, Dec 17).
   if (stops.length) {
-    parts.push(`<ol class="stops">${stops.map((s, i) => {
+    // A day trip's own photos (not taken at one stop) go above its stops, at the title's width, so they
+    // don't read as part of the last stop (Leigh, Dec 18).
+    const own = t.m.photosOf.get(v.id) || [];
+    if (own.length) parts.push(grid(own, list));
+    // No stop numbers on the day, so stop photos line up with every other photo row (Leigh, Dec 18).
+    parts.push(`<ol class="stops day-stops">${stops.map((s) => {
       const sp = t.m.photosOf.get(s.id) || [];
       const spl = s.place_key ? t.m.places.get(s.place_key) : null;
       const name = spl ? `<a href="${withK(`${t.base}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
-      return `<li><span class="n" aria-hidden="true">${i + 1}</span><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
+      return `<li><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
     }).join('')}</ol>`);
-    const own = t.m.photosOf.get(v.id) || [];
-    if (own.length) parts.push(grid(own, list));
   } else if (photos.length) parts.push(grid(photos, list));
   if (pl && pl.kind !== 'daytrip') parts.push(placeLinks(pl));
   return parts.join('');
@@ -288,8 +290,12 @@ function renderDay(t, date) {
   const di = t.days.findIndex((d) => d.date === date);
   if (di < 0) return renderMissing('That day isn’t part of this trip.');
   const d = t.days[di];
-  const list = t.m.dayPhotos(date); // the viewer swipes through the whole day in time order
-  const body = dayEntries(t, date).map((e) => {
+  const entries = dayEntries(t, date);
+  // The viewer swipes through the whole day in time order: photos taken that day, and any shown with its visits
+  // and stops that were taken on another date (a dinner that ran past midnight).
+  const list = [...new Set([...t.m.dayPhotos(date), ...entries.flatMap((e) => e.photos)])]
+    .sort((a, b) => (a.taken || '').localeCompare(b.taken || ''));
+  const body = entries.map((e) => {
     if (e.kind === 'moment') {
       return `<article class="entry moment"><div class="time">${clock(e.time)}</div><figure class="body" style="margin:0">
         ${grid(e.photos, list)}${e.caption ? `<figcaption>${esc(e.caption)}</figcaption>` : ''}</figure></article>`;
@@ -409,7 +415,7 @@ async function linkCrumbs() {
 
 // Favorites from every trip this person can see (GET /favorites). Kept for whoever is signed in now: a new
 // owner key or a friend signing in or out loads them again. A failed load isn't kept, so the next try retries.
-// They're loaded again after an hour, long before their photo links expire (12 hours), and so new stars show.
+// They're loaded again after an hour, long before their photo links expire (30 days), and so new stars show.
 const FAVS_MAX_AGE = 60 * 60 * 1000;
 let favsCache = { who: null, p: null, at: 0 };
 function loadFavs() {
@@ -781,7 +787,7 @@ document.addEventListener('contextmenu', (e) => { if (e.target.tagName === 'IMG'
 
 document.addEventListener('click', async (e) => {
   const v = e.target.closest('[data-view]');
-  if (v) { openViewer(viewerLists[Number(v.dataset.view)], Number(v.dataset.i) || 0); return; }
+  if (v) { openViewer(viewerLists[Number(v.dataset.view)], Math.max(0, Number(v.dataset.i) || 0)); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'copy') {
     const text = document.getElementById('shareLink').textContent;

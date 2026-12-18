@@ -9,7 +9,7 @@
 // Share responses are built from an allowlist of fields: private notes never leave the server for friends.
 
 const PHOTO_SIZES = { thumb: 'thumb.jpg', large: 'large.jpg' };
-const PHOTO_TOKEN_HOURS = 12;
+const PHOTO_TOKEN_HOURS = 30 * 24; // 30 days, so photos keep loading in a tab left open for days (Leigh, Dec 18, 2026)
 const PBKDF2_ROUNDS = 100000; // the most Workers allow
 const MAX_FAILED = 5, LOCK_MINUTES = 15;
 
