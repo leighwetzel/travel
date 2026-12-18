@@ -400,7 +400,7 @@ async function linkCrumbs() {
 
 // Favorites from every trip this person can see (GET /favorites). Kept for whoever is signed in now: a new
 // owner key or a friend signing in or out loads them again. A failed load isn't kept, so the next try retries.
-// They're loaded again after an hour, long before their photo links expire (12 hours), and so new stars show.
+// They're loaded again after an hour, long before their photo links expire (30 days), and so new stars show.
 const FAVS_MAX_AGE = 60 * 60 * 1000;
 let favsCache = { who: null, p: null, at: 0 };
 function loadFavs() {
