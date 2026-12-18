@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noimageindex">
+<title>Photo test</title>
+<!-- One-off check for the on-trip photo uploader (Dec 2026): does Safari on iPhone keep each photo's
+     time taken when it's picked from the library, and how fast does the phone shrink it?
+     Nothing is uploaded or saved: the photos never leave the phone. -->
+<style>
+:root{--blue:#2864B4;--ink:#2B2B2B;--muted:#626970;--line:#DCE2E8;--control:#E9EDF1}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:30px;line-height:1.1;margin:0 0 8px}
+p{margin:0 0 14px}.muted{color:var(--muted);font-size:15px}
+.btn{font:inherit;font-weight:600;background:var(--blue);color:#fff;border:0;border-radius:12px;min-height:48px;padding:0 20px;display:inline-flex;align-items:center;cursor:pointer}
+.btn.alt{background:#fff;color:var(--blue);border:1px solid var(--line);font-weight:400}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+label.btn:focus-within,.btn:focus-visible{outline:3px solid #8DB4E8;outline-offset:2px}
+.row{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px}
+.row img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:var(--control)}
+.row div{min-width:0;font-size:15px}.row b{font-size:17px}
+.ok{color:#1d6b2f}.bad{color:#A3261C}
+#summary{background:var(--control);border-radius:12px;padding:12px 14px;margin:16px 0;display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Photo test</h1>
+<p>Pick a few photos from your library: a recent one, an old one, a screenshot and one taken in another time zone if you have it. This page checks what Safari passes along. Nothing is uploaded; the photos stay on your phone.</p>
+<p><label class="btn">Pick photos<input id="pick" type="file" accept="image/*" multiple></label></p>
+<div id="summary"></div>
+<p id="copyrow" hidden><button id="copy" class="btn alt" type="button">Copy results</button> <span id="copied" class="muted"></span></p>
+<div id="out"></div>
+<p class="muted">When you're done, tap Copy results and paste them in the chat.</p>
+</main>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const lines = [];
+
+// Minimal EXIF reader for JPEG: time taken, its UTC offset, camera, and whether it has coordinates.
+// Returns null for a file that isn't a JPEG: those aren't checked.
+function readExif(buf) {
+  const v = new DataView(buf);
+  if (v.getUint16(0) !== 0xFFD8) return null;
+  let o = 2;
+  while (o + 8 <= v.byteLength) {
+    const m = v.getUint16(o), len = v.getUint16(o + 2);
+    if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) return tiff(v, o + 10);
+    if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) break;
+    o += 2 + len;
+  }
+  return {};
+}
+function tiff(v, t) {
+  const le = v.getUint16(t) === 0x4949;
+  const u16 = (p) => v.getUint16(p, le), u32 = (p) => v.getUint32(p, le);
+  const str = (p, n) => { let s = ''; for (let i = 0; i < n; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+  let err = ''; // a tag that can't be read is skipped, so it doesn't lose the others
+  const ifd = (p) => {
+    const tags = {}, n = u16(p);
+    for (let i = 0; i < n; i++) {
+      const e = p + 2 + i * 12, tag = u16(e), type = u16(e + 2), count = u32(e + 4);
+      const valAt = (type === 2 && count > 4) ? t + u32(e + 8) : e + 8;
+      try { tags[tag] = type === 2 ? str(valAt, count) : (type === 3 ? u16(e + 8) : u32(e + 8)); }
+      catch (x) { err = `tag 0x${tag.toString(16)}: ${x.message}`; }
+    }
+    return tags;
+  };
+  const ifd0 = ifd(t + u32(t + 4));
+  const ex = ifd0[0x8769] ? ifd(t + ifd0[0x8769]) : {};
+  let gps = false; // latitude and longitude, not just an empty GPS block
+  try { const g = ifd0[0x8825] ? ifd(t + ifd0[0x8825]) : {}; gps = 2 in g && 4 in g; } catch (x) { err = `GPS: ${x.message}`; }
+  return { taken: ex[0x9003], offset: ex[0x9011], model: ifd0[0x0110], software: ifd0[0x0131], gps, err };
+}
+
+// Opens the photo once and makes every size from it, then frees the memory: a 48 MP photo is about 190 MB open.
+async function shrink(file, sizes) {
+  const bmp = await createImageBitmap(file);
+  const out = { w: bmp.width, h: bmp.height, made: [] };
+  const c = document.createElement('canvas');
+  try {
+    for (const size of sizes) {
+      const k = Math.min(1, size / Math.max(bmp.width, bmp.height));
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+      if (!blob) throw new Error(`no ${size} px copy was made`);
+      out.made.push({ blob, w: c.width, h: c.height });
+    }
+  } finally { bmp.close(); c.width = c.height = 0; }
+  return out;
+}
+// A real date, not a placeholder such as 0000:00:00 00:00:00.
+const realDate = (s) => /^[12]\d{3}:(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01]) \d\d:\d\d:\d\d/.test(s || '');
+const kb = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// Counted across every pick, like the list and the copied results.
+let kept = 0, checked = 0, skipped = 0;
+$('#pick').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  if (!files.length) return;
+  e.target.disabled = true; // one batch at a time
+  $('#copied').textContent = '';
+  try {
+  for (const f of files) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<img alt=""><div>Checking…</div>';
+    $('#out').prepend(row);
+    let ex = null, small = null, ms = 0;
+    const errs = [];
+    try { ex = readExif(await f.arrayBuffer()); if (ex?.err) errs.push(`Photo details: ${ex.err}`); }
+    catch (x) { ex = {}; errs.push(`Couldn’t read the photo details: ${x.message}`); }
+    try {
+      const t0 = performance.now();
+      small = await shrink(f, [1800, 400]);
+      ms = Math.round(performance.now() - t0);
+      row.querySelector('img').src = URL.createObjectURL(small.made[1].blob);
+    } catch (x) { errs.push(`Couldn’t shrink it: ${x.message}`); }
+    const ok = realDate(ex?.taken);
+    if (!ex) skipped++; else { checked++; if (ok) kept++; }
+    const time = !ex ? '<span class="muted">Time taken not checked (not a JPEG)</span>'
+      : ok ? `<span class="ok">Time taken: ${esc(ex.taken)}${ex.offset ? ' (' + esc(ex.offset) + ')' : ' (no time zone)'}</span>`
+      : `<span class="bad">No time taken${ex.taken ? ` (it says “${esc(ex.taken)}”)` : ''}</span>`;
+    const sizes = small?.made.map((m) => `${m.w}×${m.h} (${kb(m.blob.size)})`).join(' + ');
+    row.querySelector('div').innerHTML = `<b>${esc(f.name)}</b><br>${time}<br>
+      ${esc(f.type || 'unknown type')} · ${kb(f.size)}${small ? ` · ${small.w}×${small.h}` : ''}<br>
+      ${small ? `Shrunk to ${sizes} in ${ms} ms<br>` : ''}
+      ${errs.map((x) => `<span class="bad">${esc(x)}</span><br>`).join('')}
+      <span class="muted">Location ${!ex ? 'not checked' : ex.gps ? 'included' : 'not included'} · ${esc(ex?.model || 'no camera name')} · file date ${new Date(f.lastModified).toLocaleString()}</span>`;
+    lines.push([f.name, f.type, kb(f.size), !ex ? 'NOT CHECKED' : ok ? ex.taken : `NO TIME${ex.taken ? ` (${ex.taken})` : ''}`, ex?.offset || '-',
+      !ex ? 'gps not checked' : ex.gps ? 'gps' : 'no gps', ex?.model || '-', ex?.software || '-', small ? `${small.w}x${small.h}` : '-',
+      small ? kb(small.made[0].blob.size) : '-', small ? ms + 'ms' : '-', new Date(f.lastModified).toISOString(),
+      ...(errs.length ? [`ERROR ${errs.join('; ')}`] : [])].join(' | '));
+    // Kept up to date after every photo, so there's something to copy even if a later one fails.
+    $('#summary').style.display = 'block';
+    $('#summary').textContent = `${kept} of ${checked} JPEG${checked === 1 ? '' : 's'} kept ${checked === 1 ? 'its' : 'their'} time taken.${skipped ? ` ${skipped} not checked (not ${skipped === 1 ? 'a JPEG' : 'JPEGs'}).` : ''}`;
+    $('#copyrow').hidden = false;
+  }
+  } finally {
+    e.target.value = ''; // so the same photos can be picked again
+    e.target.disabled = false; // even if something above failed
+  }
+});
+$('#copy').addEventListener('click', async () => {
+  const text = navigator.userAgent + '\n' + lines.join('\n');
+  try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Copied'; }
+  catch { $('#copied').textContent = 'Couldn’t copy. Take a screenshot instead.'; }
+});
+}
+</script>
+</body>
+</html>
