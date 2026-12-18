@@ -190,8 +190,12 @@ function runHref(r) {
 }
 
 // The city list: the whole trip page on a phone, the left column on a wide screen.
-function cityNav(t, current, root) {
+// On a day page (day = its date) the city it is in opens to list its days on a wide screen (Leigh, Dec 18).
+function cityNav(t, current, root, day) {
   const id = state.trip.trip.id;
+  const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${id}`}/days/${x.date}`);
+  const dayList = (r) => `<div class="cn-days">${r.days.map((d) => `<a href="${dayHref(d)}" ${d.date === day ? 'aria-current="page"' : ''}>
+      <span class="cn-day">${esc(d.short || d.title || r.city)}</span><span class="cn-when">Day ${d.n} · ${shortDate(d.date)}</span></a>`).join('')}</div>`;
   return `<nav class="citynav${root ? ' root' : ''}" aria-label="Cities">${cityRuns().map((r) => {
     const ph = r.days.map((d) => t.m.dayPhotos(d.date)[0]).find(Boolean);
     const first = r.days.find((d) => d.title && !d.title.startsWith(r.city));
@@ -199,7 +203,7 @@ function cityNav(t, current, root) {
     return `<a href="${runHref(r)}" ${current && r.days[0].date === current.days[0].date ? 'aria-current="page"' : ''}>
       <span class="thumb">${ph ? `<img src="${photoUrl(ph, 'thumb')}" alt="" loading="lazy" draggable="false">` : ''}</span>
       <span class="cn-text"><span class="cn-city">${esc(r.city || 'Other days')}</span><span class="cn-when">${sub}</span></span>
-      <span class="chev" aria-hidden="true">›</span></a>`;
+      <span class="chev" aria-hidden="true">›</span></a>${day && r.days.length > 1 && r.days.some((d) => d.date === day) ? dayList(r) : ''}`;
   }).join('')}</nav>`;
 }
 const runOf = (date) => cityRuns().find((r) => r.days.some((d) => d.date === date));
@@ -305,11 +309,16 @@ function renderDay(t, date) {
   // Breadcrumb, no arrows (Leigh, Dec 17): Trip › City inside a stay of several days, else just the trip.
   const many = run.city && run.days.length > 1;
   const up = scoped ? null : [{ href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title }, ...(many ? [{ href: cityHref(run), label: run.city }] : [])];
-  shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
-    ${up ? `<nav class="crumbs back">${up.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : ''}
+  // Phone: Trip › City › Day 2 of 5 at the top, and Trip › All 5 Tokyo days again above the pager, so a long
+  // day needn't scroll back up (Leigh, Dec 18). Desktop hides both: the city list beside the day does this.
+  const crumbs = (last) => `<nav class="crumbs back">${up.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}${many && last ? `<span aria-hidden="true">›</span>${last}` : ''}</nav>`;
+  const bottom = up ? `<nav class="crumbs back bottom">${[up[0], ...(many ? [{ href: up[1].href, label: `All ${run.days.length} ${run.city} days` }] : [])].map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : '';
+  shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false, date)}<div class="main">
+    ${up ? crumbs(`<span class="here">Day ${run.days.findIndex((x) => x.date === date) + 1} of ${run.days.length}</span>`) : ''}
     ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
     <div class="day-head${many || !run.city ? ' page-title' : ''}"><h2>${esc(d.title || d.short || d.city)}</h2><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div></div>
     ${body ? `<div class="entries">${body}</div>` : '<p class="empty">Nothing here yet.</p>'}
+    ${bottom}
     <nav class="daypager" aria-label="Other days">
       ${prev ? `<a href="${dayHref(prev)}">‹ Day ${prev.n}</a>` : '<span></span>'}
       ${next ? `<a href="${dayHref(next)}">Day ${next.n} ›</a>` : '<span></span>'}

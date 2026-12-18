@@ -75,6 +75,10 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
 .stay-meta { font-size: 15px; color: var(--muted); margin-top: 4px; }
 .stay-page .trip-head { display: none; }
 .stay-page .crumbs.back { margin-top: 8px; }
+.crumbs.back .here { color: var(--muted); }
+/* Day page, phone: the breadcrumb again above the day pager (Leigh, Dec 18) */
+.crumbs.back.bottom { margin-top: 4px; }
+.cn-days { display: none; }
 @media (min-width: 900px) {
   .citynav, .citynav.root { display: flex; flex-direction: column; gap: 2px; flex: 0 0 250px; position: sticky; top: 12px; }
   .trip-root .city-main { display: flex; }
@@ -85,6 +89,13 @@ input[type=password], input[type=text] { width: 100%; min-height: 46px; border: 
   .cn-when { font-size: 14px; }
   .citynav a[aria-current="page"] .cn-city { font-weight: 750; }
   .citynav a[aria-current="page"] .cn-when { color: var(--blue); }
+  /* The open city on a day page lists its days under it; the day you're on is selected (Leigh, Dec 18). */
+  .citynav .cn-days { display: flex; flex-direction: column; margin: 2px 0 8px 14px; border-left: 2px solid var(--line); }
+  .citynav .cn-days a { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; min-height: 44px; padding: 6px 10px 6px 14px; border-radius: 0 var(--r-input) var(--r-input) 0; }
+  .cn-day { font-size: 15px; line-height: 1.3; }
+  .cn-days .cn-when { font-size: 13px; }
+  .citynav .cn-days a[aria-current="page"] { margin-left: -2px; border-left: 2px solid var(--blue); }
+  .citynav .cn-days a[aria-current="page"] .cn-day { font-weight: 650; }
   .crumbs.back { display: none; }
   .stay-page .trip-head { display: flex; }
   .trip-head h1 { font-size: 34px; }
