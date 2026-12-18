@@ -29,7 +29,7 @@ apps design system (white, xoleigh blue #2864B4 for links and selected states on
   site keeps the fields it owns (stars, notes, moments, photos).
 - Reviews (stars and notes) are written only during the trip.
 - "As it happened" shows every place. Favorites and shared guides show only places at 4 stars and up, with no
-  logistics, prices, private notes or photos from other sites.
+  logistics, prices or photos from other sites.
 - Places keep their website and map links, and those publish.
 - Repeat visits to one place share a place key; Claude fills it in when converting.
 - Past trips come from Leigh's Google Docs and Sheets; Claude converts them to trip.json.
