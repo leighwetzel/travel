@@ -2,7 +2,7 @@
 // Pages (GitHub Pages serves 404.html for every path below, so the router reads location.pathname):
 //   /                          your trips, or sign-in
 //   /owner                     owner key: lets Leigh see every trip
-//   /people                    owner: who can sign in, and which trips or cities each can see
+//   /people                    owner: who can sign in (friends see every trip)
 //   /<trip>                    As it happened: the trip's cities (phone), or cities + the first city's days (wide)
 //   /<trip>/days/<YYYY-MM-DD>  one day
 //   /<trip>/places             places rated 4 stars and up on this trip (no tab links here any more)
@@ -144,13 +144,12 @@ function shell(inner) {
 }
 
 function tripHeader(t) {
-  const scoped = state.trip.cities?.length === 1; // a friend who may see one city
-  const tr = scoped ? t : state.trip; // a city's page keeps the trip's name and dates
+  const tr = state.trip; // a city's page keeps the trip's name and dates
   const p = dateParts(tr.trip.start);
   const days = tr.days.length;
   // No Favorites tab: each city links to its own page, with favorites from every trip (Leigh, Dec 16).
   return `<header class="trip-head">
-    <div><h1><a class="trip-title" href="${withK(scoped ? t.base : `/${tr.trip.id}`)}">${esc(tr.trip.title)}</a></h1>
+    <div><h1><a class="trip-title" href="${withK(`/${tr.trip.id}`)}">${esc(tr.trip.title)}</a></h1>
       <div class="trip-meta"><span class="tag">${MON[p.m - 1]} ${p.y}</span>${days} day${days === 1 ? '' : 's'}</div></div>
   </header>${draftBar(t)}`;
 }
@@ -177,6 +176,12 @@ const runDates = (r) => dateRange(r.days[0].date, r.days[r.days.length - 1].date
 const runMeta = (r) => r.days.length > 1 ? `${runDates(r)} · ${r.days.length} days` : runDates(r);
 // Every stay in a city, in trip order: a trip can start and end in Paris.
 const staysIn = (city) => cityRuns().filter((x) => x.city && slug(x.city) === slug(city));
+// A city met more than once names its stays in order: Paris Part 1, Paris Part 2 (Leigh, Dec 18). Days at sea don't.
+const isSea = (city) => slug(city) === 'at-sea';
+function stayName(r) {
+  const all = isSea(r.city) ? [] : staysIn(r.city);
+  return all.length > 1 ? `${r.city} Part ${all.findIndex((x) => x.days[0].date === r.days[0].date) + 1}` : r.city;
+}
 // Each stay in a city is its own page. A city met more than once (Paris Nov 3–5, then Nov 21–25) names the
 // stay with ?from=<its first day>; without it the city's page is its first stay.
 function cityHref(r) {
@@ -190,24 +195,37 @@ function runHref(r) {
 }
 
 // The city list: the whole trip page on a phone, the left column on a wide screen.
-function cityNav(t, current, root) {
+// On a day page (day = its date) the city it is in opens to list its days on a wide screen (Leigh, Dec 18).
+function cityNav(t, current, root, day) {
   const id = state.trip.trip.id;
+  const dayHref = (x) => withK(`${t.days.some((y) => y.date === x.date) ? t.base : `/${id}`}/days/${x.date}`);
+  const dayList = (r) => `<div class="cn-days">${r.days.map((d) => `<a href="${dayHref(d)}" ${d.date === day ? 'aria-current="page"' : ''}>
+      <span class="cn-day">${esc(d.short || d.title || r.city)}</span><span class="cn-when">Day ${d.n} · ${shortDate(d.date)}${d.draft ? ' · <span class="draft-tag">Draft</span>' : ''}</span></a>`).join('')}</div>`;
   return `<nav class="citynav${root ? ' root' : ''}" aria-label="Cities">${cityRuns().map((r) => {
     const ph = r.days.map((d) => t.m.dayPhotos(d.date)[0]).find(Boolean);
     const first = r.days.find((d) => d.title && !d.title.startsWith(r.city));
     const sub = runMeta(r) + (r.days.length === 1 && first ? ` · ${esc(first.title)}` : '');
-    return `<a href="${runHref(r)}" ${current && r.days[0].date === current.days[0].date ? 'aria-current="page"' : ''}>
+    const open = day && r.days.length > 1 && r.days.some((d) => d.date === day);
+    // With its days listed, the city is the open section and the day is the current page.
+    return `<a href="${runHref(r)}" ${current && r.days[0].date === current.days[0].date ? `aria-current="${open ? 'true' : 'page'}"` : ''}>
       <span class="thumb">${ph ? `<img src="${photoUrl(ph, 'thumb')}" alt="" loading="lazy" draggable="false">` : ''}</span>
-      <span class="cn-text"><span class="cn-city">${esc(r.city || 'Other days')}</span><span class="cn-when">${sub}</span></span>
-      <span class="chev" aria-hidden="true">›</span></a>`;
+      <span class="cn-text"><span class="cn-city">${esc(stayName(r) || 'Other days')}</span><span class="cn-when">${sub}</span></span>
+      <span class="chev" aria-hidden="true">›</span></a>${open ? dayList(r) : ''}`;
   }).join('')}</nav>`;
+}
+// On a wide screen a long city list scrolls by itself: start it with the selected day (or city) in view.
+function showSelected() {
+  const nav = document.querySelector('.citynav');
+  const on = nav && [...nav.querySelectorAll('[aria-current]')].pop();
+  if (!on || nav.scrollHeight <= nav.clientHeight) return;
+  nav.scrollTop += on.getBoundingClientRect().top - nav.getBoundingClientRect().top - (nav.clientHeight - on.offsetHeight) / 2;
 }
 const runOf = (date) => cityRuns().find((r) => r.days.some((d) => d.date === date));
 
 function cityPager(run) {
   const runs = cityRuns();
   const i = runs.findIndex((r) => r.days[0].date === run.days[0].date), prev = runs[i - 1], next = runs[i + 1];
-  return `<nav class="daypager" aria-label="Other cities">${prev ? `<a href="${runHref(prev)}">‹ ${esc(prev.city)}</a>` : '<span></span>'}${next ? `<a href="${runHref(next)}">${esc(next.city)} ›</a>` : '<span></span>'}</nav>`;
+  return `<nav class="daypager" aria-label="Other cities">${prev ? `<a href="${runHref(prev)}">‹ ${esc(stayName(prev))}</a>` : '<span></span>'}${next ? `<a href="${runHref(next)}">${esc(stayName(next))} ›</a>` : '<span></span>'}</nav>`;
 }
 
 function dayCard(t, d) {
@@ -227,7 +245,6 @@ function dayCard(t, d) {
 function renderDays(t) {
   const runs = cityRuns();
   const root = !t.city;
-  const scoped = state.trip.cities?.length === 1; // a friend who may see one city: no trip page above it
   if (!runs.length) { // no days this viewer can see yet (a new trip, or only drafts)
     shell(`<div class="wrap">${tripHeader(t, 'days')}<div class="main"><p class="empty">Nothing here yet.</p></div>${foot()}</div>`);
     document.title = `${state.trip.trip.title} · Travel`;
@@ -239,14 +256,14 @@ function renderDays(t) {
   if (!stays.length) return renderMissing('That city isn’t part of this trip.');
   const run = stays.find((r) => r.days[0].date === from) || stays[0];
   const days = run.days.filter((d) => t.days.some((x) => x.date === d.date));
-  const main = `${root || scoped ? '' : `<nav class="crumbs back"><a href="${withK(`/${state.trip.trip.id}`)}">${esc(state.trip.trip.title)}</a></nav>`}
+  const main = `${root ? '' : `<nav class="crumbs back" aria-label="Breadcrumb"><a href="${withK(`/${state.trip.trip.id}`)}">${esc(state.trip.trip.title)}</a></nav>`}
     ${stayHead(run, days)}
     ${days.map((d) => dayCard(t, d)).join('')}
-    ${scoped ? '' : cityPager(run)}`;
-  const nav = scoped ? '' : cityNav(t, run, root);
-  shell(`<div class="wrap${root ? ' trip-root' : scoped ? '' : ' stay-page'}">${tripHeader(t, 'days')}<div class="cols">${nav}<div class="main city-main">${main}</div></div>${foot()}</div>`);
+    ${cityPager(run)}`;
+  shell(`<div class="wrap${root ? ' trip-root' : ' stay-page'}">${tripHeader(t, 'days')}<div class="cols">${cityNav(t, run, root)}<div class="main city-main">${main}</div></div>${foot()}</div>`);
+  showSelected();
   fillFavLinks();
-  document.title = `${root ? state.trip.trip.title : `${run.city} · ${state.trip.trip.title}`} · Travel`;
+  document.title = `${root ? state.trip.trip.title : `${stayName(run)} · ${state.trip.trip.title}`} · Travel`;
 }
 
 function visitBody(t, v, photos, list) {
@@ -301,7 +318,6 @@ function renderDay(t, date) {
       <div class="body">${visitBody(t, e.v, e.photos, list)}</div></article>`;
   }).join('');
   const run = runOf(date);
-  const scoped = state.trip.cities?.length === 1;
   // Previous and next day of the whole trip (what this viewer may see). Days in this city keep the city's
   // address; the rest use the trip's.
   const all = state.trip.days, ai = all.findIndex((x) => x.date === date);
@@ -310,17 +326,27 @@ function renderDay(t, date) {
   // Up: this stay's page when it has more than this one day, else the trip.
   // Breadcrumb, no arrows (Leigh, Dec 17): Trip › City inside a stay of several days, else just the trip.
   const many = run.city && run.days.length > 1;
-  const up = scoped ? null : [{ href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title }, ...(many ? [{ href: cityHref(run), label: run.city }] : [])];
-  shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false)}<div class="main">
-    ${up ? `<nav class="crumbs back">${up.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : ''}
+  const up = [{ href: withK(`/${state.trip.trip.id}`), label: state.trip.trip.title }, ...(many ? [{ href: cityHref(run), label: stayName(run) }] : [])];
+  // Phone: Trip › City › Day 2 of 5 at the top, and Trip › All 5 Tokyo days (All 5 days of Tokyo Part 1) again above the pager, so a long
+  // day needn't scroll back up (Leigh, Dec 18). Desktop hides both: the city list beside the day does this.
+  const links = (list) => list.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>');
+  const n = run.days.length;
+  const at = many ? `<span aria-hidden="true">›</span><span class="here">Day ${run.days.findIndex((x) => x.date === date) + 1} of ${n}</span>` : '';
+  // A trip can have several stretches at sea, so there the link counts only these days.
+  const count = isSea(run.city) && staysIn(run.city).length > 1 ? `These ${n}` : n === 2 ? 'Both' : `All ${n}`;
+  const upAll = many ? [up[0], { href: up[1].href, label: `${count} ${isSea(run.city) ? 'days at sea' : stayName(run) !== run.city ? `days of ${stayName(run)}` : `${run.city} days`}` }] : up;
+  shell(`<div class="wrap stay-page">${tripHeader(t, 'days')}<div class="cols">${cityNav(t, run, false, date)}<div class="main">
+    <nav class="crumbs back" aria-label="Breadcrumb">${links(up)}${at}</nav>
     ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
     <div class="day-head${many || !run.city ? ' page-title' : ''}"><h2>${esc(d.title || d.short || d.city)}</h2><div class="when">Day ${d.n} · ${longDate(date)}${d.draft ? ' · <span class="draft-tag">Draft, only you see this day</span>' : ''}</div></div>
     ${body ? `<div class="entries">${body}</div>` : '<p class="empty">Nothing here yet.</p>'}
+    <nav class="crumbs back bottom" aria-label="${many ? 'Back to the city' : 'Back to the trip'}">${links(upAll)}</nav>
     <nav class="daypager" aria-label="Other days">
       ${prev ? `<a href="${dayHref(prev)}">‹ Day ${prev.n}</a>` : '<span></span>'}
       ${next ? `<a href="${dayHref(next)}">Day ${next.n} ›</a>` : '<span></span>'}
     </nav></div></div>${foot()}</div>`);
   document.title = `Day ${d.n} · ${t.trip.title}`;
+  showSelected();
   fillFavLinks();
 }
 
@@ -428,7 +454,7 @@ const runCountry = (r) => r.days.find((d) => d.country)?.country || null;
 // stay page draws without it, then favorites load in the background and fill the link in.
 // A stay's heading: the city, then one line with its dates and, once loaded, its favorites (Leigh, Dec 17).
 function stayHead(run, days) {
-  return `<div class="city-head"><h2>${esc(run.city || 'Other days')}</h2><p class="stay-meta">${runMeta({ ...run, days })}${favLink(run)}</p></div>`;
+  return `<div class="city-head"><h2>${esc(stayName(run) || 'Other days')}</h2><p class="stay-meta">${runMeta({ ...run, days })}${favLink(run)}</p></div>`;
 }
 function favLink(run) {
   const country = runCountry(run);
@@ -548,8 +574,6 @@ async function renderHome() {
   state.favs = favs;
   const owner = !!ownerKey();
   const today = todayIso();
-  // A friend who can see one trip, already started, goes straight to it.
-  if (!owner && trips.length === 1 && trips[0].start_date <= today) { history.replaceState(null, '', `/${trips[0].id}`); return route(); }
   const byYear = new URLSearchParams(location.search).get('by') === 'year';
   const upcoming = trips.filter((t) => t.end_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date));
   const past = trips.filter((t) => t.end_date < today); // newest first, as the API sends them
@@ -562,7 +586,7 @@ async function renderHome() {
     ${byYear ? pastByYear(past, owner) : pastByRegion(past, owner)}</section>`);
   const visited = countriesVisited(past); // a country counts once its trip is over (Leigh, Dec 17)
   if (visited) secs.push(visited);
-  shell(`<div class="wrap home">${secs.join('') || `<p class="empty">${owner ? 'No trips yet.' : 'No trips shared with you yet.'}</p>`}${foot()}</div>`);
+  shell(`<div class="wrap home">${secs.join('') || `<p class="empty">No trips yet.</p>`}${foot()}</div>`);
   document.title = 'Trips · Travel';
 }
 
@@ -658,25 +682,16 @@ async function renderPeople(data) {
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try { data = await api('/people'); } catch (e) { return renderError(e); }
   }
-  state.peopleData = data;
-  const tripName = (id) => id === '*' ? 'All trips, including future ones' : data.trips.find((t) => t.id === id)?.title || id;
-  const cityName = (id, c) => data.trips.find((t) => t.id === id)?.cities.find((x) => x.slug === c)?.name || c;
   const rows = data.people.map((p) => `<article class="person">
     <div class="title-row"><h3>${esc(p.name)}</h3>
-      <button type="button" class="danger small" data-act="delperson" data-id="${esc(p.id)}">Remove</button></div>
-    <ul class="access">${p.access.map((a) => `<li><span>${esc(tripName(a.trip))}${a.city ? ` · ${esc(cityName(a.trip, a.city))} only` : ''}</span>
-      <button type="button" class="small" data-act="delaccess" data-id="${esc(p.id)}" data-trip="${esc(a.trip)}" data-city="${esc(a.city)}" aria-label="Take away ${esc(tripName(a.trip))}">Take away</button></li>`).join('')
-      || '<li class="detail">No trips. They can sign in but see nothing.</li>'}</ul></article>`).join('');
-  const t0 = data.trips[0];
+      <button type="button" class="danger small" data-act="delperson" data-id="${esc(p.id)}">Remove</button></div></article>`).join('');
   shell(`<div class="wrap"><header class="trip-head"><h1>People</h1></header><div class="main" style="max-width:640px">
-    <p class="detail">People sign in at travel.xoleigh.com with their name and password, and see what’s listed under them. Pick a trip instead of “All trips” to share one trip, or one city of it.</p>
+    <p class="detail">People sign in at travel.xoleigh.com with their name and password, and see every trip, including future ones.</p>
     <form id="addPerson" class="add-person" autocomplete="off">
-      <h2 class="section-h">Add someone, or give them another trip</h2>
+      <h2 class="section-h">Add someone, or change their password</h2>
       <input name="name" placeholder="Name" aria-label="Name" required maxlength="60">
-      <input name="password" placeholder="Password (leave blank to keep theirs)" aria-label="Password" maxlength="100">
-      <select name="trip" aria-label="Trip"><option value="*">All trips, including future ones</option>${data.trips.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select>
-      <select name="city" aria-label="City" hidden>${cityOptions(t0)}</select>
-      <button type="submit" class="primary">Add</button>
+      <input name="password" placeholder="Password" aria-label="Password" required minlength="4" maxlength="100">
+      <button type="submit" class="primary">Save</button>
       <p class="detail" id="personMsg" role="status"></p>
     </form>
     <h2 class="section-h">Who can sign in</h2>
@@ -684,8 +699,6 @@ async function renderPeople(data) {
   </div>${foot()}</div>`);
   document.title = 'People · Travel';
 }
-
-const cityOptions = (t) => `<option value="">Whole trip</option>${(t?.cities || []).map((c) => `<option value="${esc(c.slug)}">${esc(c.name)} only</option>`).join('')}`;
 
 function renderOwner() {
   const has = !!ownerKey();
@@ -711,7 +724,7 @@ function renderSignIn(msg = '') {
 }
 
 function renderError(e) {
-  if (e.status === 404) return renderMissing(viewer() && !ownerKey() ? 'You don’t have access to this trip. Ask Leigh.' : 'There’s no trip here.');
+  if (e.status === 404) return renderMissing('There’s no trip here.');
   if (e.status === 401) return renderMissing('That owner key didn’t work.');
   renderMissing('Couldn’t load this page. Check your connection and try again.');
 }
@@ -797,12 +810,10 @@ document.addEventListener('click', async (e) => {
     tr.scrollBy({ left: (act === 'pcnext' ? 1 : -1) * tr.clientWidth, behavior: 'smooth' });
     return;
   }
-  if (act === 'delperson' || act === 'delaccess') {
+  if (act === 'delperson') {
     const b = e.target.closest('[data-act]');
-    if (!confirmSoft(b, act === 'delperson' ? 'Tap again to remove' : 'Tap again')) return;
-    const path = act === 'delperson' ? `/people/${encodeURIComponent(b.dataset.id)}`
-      : `/people/${encodeURIComponent(b.dataset.id)}/access?trip=${encodeURIComponent(b.dataset.trip)}&city=${encodeURIComponent(b.dataset.city)}`;
-    renderPeople(await api(path, { method: 'DELETE' }));
+    if (!confirmSoft(b, 'Tap again to remove')) return;
+    renderPeople(await api(`/people/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' }));
     return;
   }
   if (act === 'signout') {
@@ -837,14 +848,6 @@ document.addEventListener('scroll', (e) => {
   tr.parentElement.querySelectorAll('.pc-dots span').forEach((d, j) => d.classList.toggle('on', i === j));
 }, true);
 
-document.addEventListener('change', (e) => {
-  if (e.target.name === 'trip' && e.target.form?.id === 'addPerson') {
-    const c = e.target.form.city;
-    c.innerHTML = cityOptions(state.peopleData.trips.find((t) => t.id === e.target.value));
-    c.hidden = e.target.value === '*';
-  }
-});
-
 document.addEventListener('submit', async (e) => {
   if (e.target.id === 'signIn') {
     e.preventDefault();
@@ -865,9 +868,9 @@ document.addEventListener('submit', async (e) => {
     const f = e.target;
     try {
       const name = f.name.value.trim();
-      const r = await api('/people', { method: 'POST', json: { name, password: f.password.value, trip: f.trip.value, city: f.city.value } });
+      const r = await api('/people', { method: 'POST', json: { name, password: f.password.value } });
       renderPeople(r);
-      document.getElementById('personMsg').textContent = `Added ${name}. Send them travel.xoleigh.com and their password.`;
+      document.getElementById('personMsg').textContent = `Saved ${name}. Send them travel.xoleigh.com and their password.`;
     } catch (err) { document.getElementById('personMsg').textContent = err.message; }
     return;
   }
@@ -918,8 +921,7 @@ async function route() {
       state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
   }
-  let city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
-  if (!city && state.trip.cities?.length === 1) city = state.trip.cities[0]; // a friend allowed one city
+  const city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
   const t = scope(state.trip, city);
   if (!t) return renderMissing('That city isn’t part of this trip.');
   state.view = t;

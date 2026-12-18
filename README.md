@@ -20,7 +20,7 @@ friends open with a private link.
 - `notes/trip-json.md` the trip.json format.
 
 Sharing (Leigh, Dec 16, 2026): friends sign in with a name and password Leigh adds on /people, once her
-owner key is saved at `/owner`. Access is all trips (default), one trip, or one city (`/iceland-2023/new-york`). Removing someone
+owner key is saved at `/owner`. Everyone who signs in sees every trip and city (Leigh, Dec 18, 2026). Removing someone
 stops their pages at once and their photos within the 30-day photo token. Five wrong passwords lock a name
 for 15 minutes. Passwords are stored only as PBKDF2 hashes. The old `?k=` key links are retired (migration 0002).
 Nothing is listed by search engines (`noindex` everywhere, `robots.txt` disallows all).

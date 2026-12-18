@@ -4,7 +4,8 @@
 //     (secret OWNER_KEY_SHA256), plus people.key_hash rows for later keys (Brian).
 //   - Friends sign in with a name and password Leigh gives them (people rows with role 'viewer').
 //     Sign-in returns a device token, also sent as "Authorization: Bearer <token>"; only its SHA-256 is stored.
-//     viewer_access says which trips, or which cities of a trip, each friend may see.
+//     Every friend sees every trip and city (Leigh, Dec 18, 2026). The viewer_access table and people.all_trips
+//     are from older per-trip and per-city limits, and nothing reads them now.
 // Every access check goes through access() below.
 // Share responses are built from an allowlist of fields: private notes never leave the server for friends.
 
@@ -54,15 +55,15 @@ async function route(request, env, url) {
     }
   }
 
-  // GET /trips -> the trips this person can see, newest first, each with its countries and cities for the
-  // homepage (By place) and a cover photo. Owner rows also say how many people can see each trip.
+  // GET /trips -> every trip, newest first, each with its countries and cities for the
+  // homepage (By place) and a cover photo. Owner rows also say how many friends can sign in.
   if (m === 'GET' && parts[0] === 'trips' && parts.length === 1) {
     const who = await person(request, env);
     if (!who) throw new HttpError(401, 'Sign in');
     return json({ trips: await tripsList(env, who) }, 200, { 'Cache-Control': 'no-store' });
   }
 
-  // GET /favorites -> places rated 4 stars and up from every trip this person can see, for city and country pages
+  // GET /favorites -> places rated 4 stars and up from every trip, for city and country pages
   if (m === 'GET' && parts[0] === 'favorites' && parts.length === 1) {
     const who = await person(request, env);
     if (!who) throw new HttpError(401, 'Sign in');
@@ -75,21 +76,13 @@ async function route(request, env, url) {
     return json(await tripView(env, parts[1], a), 200, { 'Cache-Control': 'no-store' });
   }
 
-  // Owner: everyone who can sign in, and what each can see.
-  //   GET /people · POST /people {name, password?, trip, city?} · DELETE /people/:id (removes the person)
-  //   DELETE /people/:id/access?trip=&city= (removes one trip or city)
+  // Owner: everyone who can sign in. They all see every trip.
+  //   GET /people · POST /people {name, password} (adds them, or changes their password) · DELETE /people/:id
   if (parts[0] === 'people') {
     await requireOwner(request, env);
     if (m === 'GET' && parts.length === 1) return json(await peopleList(env));
     if (m === 'POST' && parts.length === 1) {
-      const body = await request.json().catch(() => ({}));
-      if (body.trip === '*') {
-        await addViewer(env, null, body);
-      } else {
-        const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(String(body.trip || '')).first();
-        if (!trip) throw new HttpError(400, 'Pick a trip.');
-        await addViewer(env, trip.id, body);
-      }
+      await addViewer(env, await request.json().catch(() => ({})));
       return json(await peopleList(env));
     }
     if (m === 'DELETE' && parts.length === 2) {
@@ -100,42 +93,13 @@ async function route(request, env, url) {
       ]);
       return json(await peopleList(env));
     }
-    if (m === 'DELETE' && parts.length === 3 && parts[2] === 'access' && url.searchParams.get('trip') === '*') {
-      await env.DB.prepare('UPDATE people SET all_trips = 0 WHERE id = ?').bind(parts[1]).run();
-      return json(await peopleList(env));
-    }
-    if (m === 'DELETE' && parts.length === 3 && parts[2] === 'access') {
-      await env.DB.prepare('DELETE FROM viewer_access WHERE person_id = ? AND trip_id = ? AND city = ?')
-        .bind(parts[1], url.searchParams.get('trip') || '', url.searchParams.get('city') || '').run();
-      return json(await peopleList(env));
-    }
   }
 
-  // Owner: POST /trips/:id/publish -> every draft day of the trip is shown to the people who can see it.
+  // Owner: POST /trips/:id/publish -> every draft day of the trip is shown to friends.
   if (m === 'POST' && parts[0] === 'trips' && parts[2] === 'publish' && parts.length === 3) {
     await requireOwner(request, env);
     const r = await env.DB.prepare('UPDATE days SET draft = 0 WHERE trip_id = ? AND draft = 1').bind(parts[1]).run();
     return json({ published: r.meta.changes });
-  }
-
-  // Owner: who can see a trip. GET lists, POST {name, password, city} adds (or updates a password),
-  // DELETE /trips/:id/people/:person?city= removes that access. A friend with no access left sees nothing.
-  if (parts[0] === 'trips' && parts[2] === 'people') {
-    await requireOwner(request, env);
-    const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(parts[1]).first();
-    if (!trip) throw new HttpError(404, 'No such trip');
-    if (m === 'GET' && parts.length === 3) return json({ people: await tripPeople(env, trip.id) });
-    if (m === 'POST' && parts.length === 3) {
-      const body = await request.json().catch(() => ({}));
-      await addViewer(env, trip.id, body);
-      return json({ people: await tripPeople(env, trip.id) });
-    }
-    if (m === 'DELETE' && parts.length === 4) {
-      const city = url.searchParams.get('city') || '';
-      await env.DB.prepare('DELETE FROM viewer_access WHERE person_id = ? AND trip_id = ? AND city = ?')
-        .bind(parts[3], trip.id, city).run();
-      return json({ people: await tripPeople(env, trip.id) });
-    }
   }
 
   // GET /photos/:id/:size?t=... (short-lived signed token from the trip response)
@@ -163,23 +127,18 @@ async function route(request, env, url) {
 
 // ---------------------------------------------------------------- access
 
-// The one place that decides who can see a trip. Returns { role: 'owner' | 'viewer', cities: null | [slug] }.
-// cities null = the whole trip. Signed out -> 401 (the page shows sign-in); no access -> 404, the same as
-// "no such trip", so trip ids can't be probed.
+// The one place that decides who can see a trip. Returns { role: 'owner' | 'viewer', who }. Anyone signed in sees
+// every trip; tripView() leaves out what only Leigh sees. Signed out -> 401 (the page shows sign-in).
 async function access(request, env, url, tripId) {
   const who = await person(request, env);
   if (!who) throw new HttpError(401, 'Sign in to see this trip.');
   const trip = await env.DB.prepare('SELECT id FROM trips WHERE id = ?').bind(tripId).first();
-  if (who.role !== 'viewer') {
-    if (!trip) throw new HttpError(404, 'No such trip');
-    return { role: 'owner', who };
+  if (!trip) throw new HttpError(404, 'No such trip');
+  // Friends don't see a trip until it has a published day (Leigh, Dec 18): all drafts reads as no such trip.
+  if (who.role === 'viewer' && !(await env.DB.prepare('SELECT 1 FROM days WHERE trip_id = ? AND draft = 0 LIMIT 1').bind(tripId).first())) {
+    throw new HttpError(404, 'No such trip');
   }
-  const { results } = await env.DB.prepare('SELECT city FROM viewer_access WHERE person_id = ? AND trip_id = ?')
-    .bind(who.id, tripId).all();
-  if (trip && who.all_trips) return { role: 'viewer', who, cities: null };
-  if (!trip || !results.length) throw new HttpError(404, 'You don’t have access to this trip. Ask Leigh.');
-  const cities = results.some((r) => r.city === '') ? null : results.map((r) => r.city);
-  return { role: 'viewer', who, cities };
+  return { role: who.role === 'viewer' ? 'viewer' : 'owner', who };
 }
 
 function bearer(request) {
@@ -198,7 +157,7 @@ async function person(request, env) {
     `SELECT id, name, role FROM people WHERE key_hash = ? AND role IN ('owner', 'editor')`).bind(hash).first();
   if (row) return row;
   return await env.DB.prepare(
-    `SELECT p.id, p.name, p.role, p.all_trips FROM viewer_sessions s JOIN people p ON p.id = s.person_id
+    `SELECT p.id, p.name, p.role FROM viewer_sessions s JOIN people p ON p.id = s.person_id
       WHERE s.token_hash = ? AND p.role = 'viewer'`).bind(hash).first() ?? null;
 }
 
@@ -222,17 +181,15 @@ async function tripView(env, tripId, a) {
     env.DB.prepare(`SELECT id, taken_local, visit_id, moment_id, alt, caption, by_person, width, height, hidden
                       FROM photos WHERE trip_id = ? AND complete = 1 ORDER BY taken_local`).bind(tripId).all(),
   ]);
-  // A friend allowed only some cities gets only those days, and what happened on them.
   let dayRows = days.results;
   if (!owner) dayRows = dayRows.filter((d) => !d.draft).map(({ draft, ...d }) => d); // drafts: Leigh only
-  if (a.cities) dayRows = dayRows.filter((d) => d.city && a.cities.includes(slug(d.city)));
   const tripHead = {
     id: trip.id, title: trip.title, short_title: trip.short_title, start: trip.start_date, end: trip.end_date,
     travelers: trip.travelers, cover_photo: trip.cover_photo,
   };
   // Before the trip starts (by the clock where it starts), friends get only its route: each day's date and city.
   if (!owner && trip.start_date > todayIn(days.results[0]?.tz)) {
-    return { viewer: a.role, name: a.who.name, cities: a.cities, route_only: true,
+    return { viewer: a.role, name: a.who.name, route_only: true,
       trip: { ...tripHead, cover_photo: null }, days: dayRows.map((d) => ({ date: d.date, city: d.city, ...(isSea(d.city) && d.short ? { short: d.short } : {}) })),
       places: [], visits: [], moments: [], photos: [], photo_query: '' };
   }
@@ -243,7 +200,6 @@ async function tripView(env, tripId, a) {
   const out = {
     viewer: a.role,
     name: a.who.name,
-    cities: a.cities,
     trip: tripHead,
     days: dayRows,
     places: places.results.filter((p) => owner || placeKeys.has(p.key)).map((p) => { // friends: only places on days they can see
@@ -271,13 +227,13 @@ async function tripView(env, tripId, a) {
 
 // ---------------------------------------------------------------- the homepage list
 
-// Friends get only what tripView() would show them: no draft days, only their cities, and covers only
-// from days they can see. Days "At sea" (or with no city) are left out of the places.
+// Friends get only what tripView() would show them: no draft days, and covers only from
+// days they can see. Days "At sea" (or with no city) are left out of the places.
 async function tripsList(env, who) {
   const owner = who.role !== 'viewer';
-  const [trips, days, places, covers, access] = await Promise.all([
+  const [trips, days, places, covers] = await Promise.all([
     env.DB.prepare(`SELECT t.id, t.title, t.short_title, t.start_date, t.end_date, t.cover_photo,
-        (SELECT COUNT(DISTINCT person_id) FROM viewer_access a WHERE a.trip_id = t.id) AS people
+        (SELECT COUNT(*) FROM people WHERE role = 'viewer') AS people
         FROM trips t ORDER BY t.start_date DESC`).all(),
     env.DB.prepare('SELECT trip_id, date, tz, city, country, draft FROM days ORDER BY trip_id, date').all(),
     // Only places the plan still uses: the loader keeps places dropped from trip.json, and those need no country.
@@ -287,8 +243,6 @@ async function tripsList(env, who) {
     env.DB.prepare(`SELECT p.trip_id, p.country, p.stars, ph.id, ph.taken_local FROM places p
         JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
         WHERE p.country IS NOT NULL ORDER BY p.stars IS NULL, p.stars DESC, ph.taken_local`).all(),
-    owner || who.all_trips ? Promise.resolve({ results: [] })
-      : env.DB.prepare('SELECT trip_id, city FROM viewer_access WHERE person_id = ?').bind(who.id).all(),
   ]);
   const tripCovers = await env.DB.prepare(`SELECT id, trip_id, taken_local FROM photos
       WHERE complete = 1 AND hidden = 0 AND id IN (SELECT cover_photo FROM trips WHERE cover_photo IS NOT NULL)`).all();
@@ -298,15 +252,9 @@ async function tripsList(env, who) {
 
   const out = [];
   for (const t of trips.results) {
-    let cities = null; // null = every city
-    if (!owner && !who.all_trips) {
-      const rows = access.results.filter((a) => a.trip_id === t.id);
-      if (!rows.length) continue;
-      cities = rows.some((r) => r.city === '') ? null : rows.map((r) => r.city);
-    }
     let ds = days.results.filter((d) => d.trip_id === t.id);
     if (!owner) ds = ds.filter((d) => !d.draft);
-    if (cities) ds = ds.filter((d) => d.city && cities.includes(slug(d.city)));
+    if (!owner && !ds.length) continue; // no published day yet: friends don't see the trip (Leigh, Dec 18)
     const dates = new Set(ds.map((d) => d.date));
     const placeCountry = {};
     for (const p of places.results) if (p.trip_id === t.id && p.area && p.country && !placeCountry[p.area]) placeCountry[p.area] = p.country;
@@ -354,7 +302,7 @@ async function tripsList(env, who) {
 // and the same place fields (never private_note).
 async function favorites(env, who) {
   const owner = who.role !== 'viewer';
-  const [trips, rows, access, shots, days] = await Promise.all([
+  const [trips, rows, shots, days] = await Promise.all([
     env.DB.prepare('SELECT id, title, short_title, start_date FROM trips').all(),
     env.DB.prepare(`SELECT p.trip_id, p.key, p.name, p.kind, p.type, p.area, p.country, p.website, p.map_url, p.stars,
         p.include_in_guides, p.cover_photo, d.date, d.tz, d.city, d.country AS day_country, d.draft, ph.taken_local AS cover_taken
@@ -363,8 +311,6 @@ async function favorites(env, who) {
         LEFT JOIN photos ph ON ph.id = p.cover_photo AND ph.complete = 1 AND ph.hidden = 0
         WHERE p.kind != 'travel' AND (p.include_in_guides = 1 OR (p.include_in_guides IS NULL AND p.stars >= 4))
         ORDER BY d.date`).all(),
-    owner || who.all_trips ? Promise.resolve({ results: [] })
-      : env.DB.prepare('SELECT trip_id, city FROM viewer_access WHERE person_id = ?').bind(who.id).all(),
     // A place with no cover photo set uses its first photo, as the trip pages do.
     env.DB.prepare(`SELECT v.trip_id, v.place_key, ph.id, ph.taken_local FROM photos ph
         JOIN visits v ON v.trip_id = ph.trip_id AND v.id = ph.visit_id AND v.removed = 0
@@ -374,10 +320,7 @@ async function favorites(env, who) {
   const tripOf = new Map(trips.results.map((t) => [t.id, t]));
   const allowed = (r) => {
     if (owner) return true;
-    if (r.draft || tripOf.get(r.trip_id).start_date > todayIn(r.tz)) return false;
-    if (who.all_trips) return true;
-    const a = access.results.filter((x) => x.trip_id === r.trip_id);
-    return a.some((x) => x.city === '' || (r.city && x.city === slug(r.city)));
+    return !r.draft && tripOf.get(r.trip_id).start_date <= todayIn(r.tz);
   };
   const seen = new Map(); // trip:key -> place, from its first visit this person can see
   const dates = new Map(); // trip -> days this person can see (a cover photo must be from one)
@@ -488,61 +431,37 @@ async function login(env, body) {
   return { token, name: p.name };
 }
 
-async function addViewer(env, tripId, body) {
+// Adds a friend, or changes the password of one who's already here.
+async function addViewer(env, body) {
   const name = String(body.name || '').trim().replace(/\s+/g, ' ');
   const nk = nameKey(name);
   const password = String(body.password || '');
-  const city = body.city ? slug(body.city) : '';
   if (!nk) throw new HttpError(400, 'Add a name.');
   if (nk.length > 60) throw new HttpError(400, 'That name is too long.');
   let p = await env.DB.prepare('SELECT id, role FROM people WHERE name_key = ?').bind(nk).first();
   if (p && p.role !== 'viewer') throw new HttpError(400, 'That name is taken.');
-  if (password && password.length < 4) throw new HttpError(400, 'Use a password of at least 4 characters.');
+  if (!password) throw new HttpError(400, 'Add a password for them.');
+  if (password.length < 4) throw new HttpError(400, 'Use a password of at least 4 characters.');
   const stmts = [];
   if (!p) {
-    if (!password) throw new HttpError(400, 'Add a password for them.');
     p = { id: `v-${b64url(crypto.getRandomValues(new Uint8Array(9)))}` };
     const salt = newSalt();
     stmts.push(env.DB.prepare(`INSERT INTO people (id, name, role, name_key, pw_salt, pw_hash) VALUES (?, ?, 'viewer', ?, ?, ?)`)
       .bind(p.id, name, nk, salt, await hashPassword(password, salt)));
-  } else if (password) {
+  } else {
     // A new password signs them out everywhere.
     const salt = newSalt();
     stmts.push(env.DB.prepare('UPDATE people SET pw_salt = ?, pw_hash = ?, failed_count = 0, locked_until = NULL WHERE id = ?')
       .bind(salt, await hashPassword(password, salt), p.id));
     stmts.push(env.DB.prepare('DELETE FROM viewer_sessions WHERE person_id = ?').bind(p.id));
   }
-  if (tripId) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO viewer_access (person_id, trip_id, city) VALUES (?, ?, ?)').bind(p.id, tripId, city));
-  else stmts.push(env.DB.prepare('UPDATE people SET all_trips = 1 WHERE id = ?').bind(p.id));
   await env.DB.batch(stmts);
 }
 
 async function peopleList(env) {
-  const [people, access, trips, days] = await Promise.all([
-    env.DB.prepare(`SELECT id, name, all_trips, created_at FROM people WHERE role = 'viewer' ORDER BY name COLLATE NOCASE`).all(),
-    env.DB.prepare('SELECT person_id, trip_id, city FROM viewer_access ORDER BY trip_id, city').all(),
-    env.DB.prepare('SELECT id, title, short_title, start_date FROM trips ORDER BY start_date DESC').all(),
-    env.DB.prepare('SELECT trip_id, city FROM days ORDER BY trip_id, date').all(),
-  ]);
-  return {
-    people: people.results.map((p) => ({ ...p, access: [...(p.all_trips ? [{ trip: '*', city: '' }] : []),
-      ...access.results.filter((a) => a.person_id === p.id).map((a) => ({ trip: a.trip_id, city: a.city }))] })),
-    trips: trips.results.map((t) => {
-      const cities = [];
-      for (const d of days.results) {
-        if (d.trip_id !== t.id || !d.city || d.city === 'At sea') continue;
-        if (!cities.some((c) => c.name === d.city)) cities.push({ slug: slug(d.city), name: d.city });
-      }
-      return { id: t.id, title: t.short_title || t.title, cities };
-    }),
-  };
-}
-
-async function tripPeople(env, tripId) {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.name, a.city FROM viewer_access a JOIN people p ON p.id = a.person_id
-      WHERE a.trip_id = ? ORDER BY p.name COLLATE NOCASE, a.city`).bind(tripId).all();
-  return results;
+    `SELECT id, name, created_at FROM people WHERE role = 'viewer' ORDER BY name COLLATE NOCASE`).all();
+  return { people: results };
 }
 async function hmac(env, msg) {
   if (!env.OWNER_KEY_SHA256) throw new HttpError(500, 'OWNER_KEY_SHA256 is not set');
