@@ -318,7 +318,7 @@ function renderDay(t, date) {
   // Phone: Trip › City › Day 2 of 5 at the top, and Trip › All 5 Tokyo days again above the pager, so a long
   // day needn't scroll back up (Leigh, Dec 18). Desktop hides both: the city list beside the day does this.
   const crumbs = (last) => `<nav class="crumbs back">${up.map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}${many && last ? `<span aria-hidden="true">›</span>${last}` : ''}</nav>`;
-  const bottom = up ? `<nav class="crumbs back bottom">${[up[0], ...(many ? [{ href: up[1].href, label: `All ${run.days.length} ${run.city} days` }] : [])].map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : '';
+  const bottom = up ? `<nav class="crumbs back bottom">${[up[0], ...(many ? [{ href: up[1].href, label: `${run.days.length === 2 ? 'Both' : `All ${run.days.length}`} ${slug(run.city) === 'at-sea' ? 'days at sea' : `${run.city} days`}` }] : [])].map((u) => `<a href="${u.href}">${esc(u.label)}</a>`).join('<span aria-hidden="true">›</span>')}</nav>` : '';
   shell(`<div class="wrap${up ? ' stay-page' : ''}">${tripHeader(t, 'days')}<div class="cols">${scoped ? '' : cityNav(t, run, false, date)}<div class="main">
     ${up ? crumbs(`<span class="here">Day ${run.days.findIndex((x) => x.date === date) + 1} of ${run.days.length}</span>`) : ''}
     ${run.days.length === 1 && run.city ? stayHead(run, run.days) : ''}
