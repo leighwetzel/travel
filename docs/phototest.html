@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noimageindex">
+<title>Photo test</title>
+<!-- One-off check for the on-trip photo uploader (Dec 2026): does Safari on iPhone keep each photo's
+     time taken when it's picked from the library, and how fast does the phone shrink it?
+     Nothing is uploaded or saved: the photos never leave the phone. -->
+<style>
+:root{--blue:#2864B4;--ink:#2B2B2B;--muted:#626970;--line:#DCE2E8;--control:#E9EDF1}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:30px;line-height:1.1;margin:0 0 8px}
+p{margin:0 0 14px}.muted{color:var(--muted);font-size:15px}
+.btn{font:inherit;font-weight:600;background:var(--blue);color:#fff;border:0;border-radius:12px;min-height:48px;padding:0 20px;display:inline-flex;align-items:center;cursor:pointer}
+.btn.alt{background:#fff;color:var(--blue);border:1px solid var(--line);font-weight:400}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+label.btn:focus-within,.btn:focus-visible{outline:3px solid #8DB4E8;outline-offset:2px}
+.row{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px}
+.row img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:var(--control)}
+.row div{min-width:0;font-size:15px}.row b{font-size:17px}
+.ok{color:#1d6b2f}.bad{color:#A3261C}
+#summary{background:var(--control);border-radius:12px;padding:12px 14px;margin:16px 0;display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Photo test</h1>
+<p>Pick a few photos from your library: a recent one, an old one, a screenshot and one taken in another time zone if you have it. This page checks what Safari passes along. Nothing is uploaded; the photos stay on your phone.</p>
+<p><label class="btn">Pick photos<input id="pick" type="file" accept="image/*" multiple></label></p>
+<div id="summary"></div>
+<p id="copyrow" hidden><button id="copy" class="btn alt" type="button">Copy results</button> <span id="copied" class="muted"></span></p>
+<div id="out"></div>
+<p class="muted">When you're done, tap Copy results and paste them in the chat.</p>
+</main>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const lines = [];
+
+// Minimal EXIF reader for JPEG: time taken, its UTC offset, camera, and whether GPS is present.
+function readExif(buf) {
+  const v = new DataView(buf);
+  if (v.getUint16(0) !== 0xFFD8) return null;
+  let o = 2;
+  while (o + 4 < v.byteLength) {
+    const m = v.getUint16(o), len = v.getUint16(o + 2);
+    if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) return tiff(v, o + 10);
+    if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) break;
+    o += 2 + len;
+  }
+  return {};
+}
+function tiff(v, t) {
+  const le = v.getUint16(t) === 0x4949;
+  const u16 = (p) => v.getUint16(p, le), u32 = (p) => v.getUint32(p, le);
+  const str = (p, n) => { let s = ''; for (let i = 0; i < n; i++) { const c = v.getUint8(p + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+  const ifd = (p) => {
+    const tags = {}, n = u16(p);
+    for (let i = 0; i < n; i++) {
+      const e = p + 2 + i * 12, tag = u16(e), type = u16(e + 2), count = u32(e + 4);
+      const valAt = (type === 2 && count > 4) ? t + u32(e + 8) : e + 8;
+      tags[tag] = type === 2 ? str(valAt, count) : (type === 3 ? u16(e + 8) : u32(e + 8));
+    }
+    return tags;
+  };
+  const ifd0 = ifd(t + u32(t + 4));
+  const ex = ifd0[0x8769] ? ifd(t + ifd0[0x8769]) : {};
+  return { taken: ex[0x9003], offset: ex[0x9011], model: ifd0[0x0110], software: ifd0[0x0131], gps: !!ifd0[0x8825] };
+}
+
+async function shrink(file, size) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, size / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+  return { blob, w: c.width, h: c.height, origW: bmp.width, origH: bmp.height };
+}
+const kb = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+$('#pick').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  let kept = 0, total = 0;
+  for (const f of files) {
+    total++;
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<img alt=""><div>Checking…</div>';
+    $('#out').prepend(row);
+    let ex = null, err = '';
+    try { ex = readExif(await f.arrayBuffer()); } catch (x) { err = x.message; }
+    let big, small, ms = 0;
+    try {
+      const t0 = performance.now();
+      big = await shrink(f, 1800); small = await shrink(f, 400);
+      ms = Math.round(performance.now() - t0);
+      row.querySelector('img').src = URL.createObjectURL(small.blob);
+    } catch (x) { err = err || ('shrink failed: ' + x.message); }
+    if (ex?.taken) kept++;
+    const time = ex?.taken ? `<span class="ok">Time taken: ${esc(ex.taken)}${ex.offset ? ' (' + esc(ex.offset) + ')' : ' (no time zone)'}</span>`
+      : `<span class="bad">No time taken${ex === null ? ' (not a JPEG)' : ''}</span>`;
+    row.querySelector('div').innerHTML = `<b>${esc(f.name)}</b><br>${time}<br>
+      ${esc(f.type || 'unknown type')} · ${kb(f.size)}${big ? ` · ${big.origW}×${big.origH}` : ''}<br>
+      ${big ? `Shrunk to ${big.w}×${big.h} (${kb(big.blob.size)}) + ${small.w}×${small.h} (${kb(small.blob.size)}) in ${ms} ms` : esc(err)}<br>
+      <span class="muted">Location ${ex?.gps ? 'included' : 'not included'} · ${esc(ex?.model || 'no camera name')} · file date ${new Date(f.lastModified).toLocaleString()}</span>`;
+    lines.push([f.name, f.type, kb(f.size), ex?.taken || 'NO TIME', ex?.offset || '-', ex?.gps ? 'gps' : 'no gps',
+      ex?.model || '-', ex?.software || '-', big ? `${big.origW}x${big.origH}` : '-', big ? kb(big.blob.size) : err, ms + 'ms',
+      new Date(f.lastModified).toISOString()].join(' | '));
+  }
+  $('#summary').style.display = 'block';
+  $('#summary').textContent = `${kept} of ${total} photos kept their time taken.`;
+  $('#copyrow').hidden = false;
+});
+$('#copy').addEventListener('click', async () => {
+  const text = navigator.userAgent + '\n' + lines.join('\n');
+  try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Copied'; }
+  catch { $('#copied').textContent = 'Couldn’t copy. Take a screenshot instead.'; }
+});
+}
+</script>
+</body>
+</html>
