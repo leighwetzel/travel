@@ -68,17 +68,32 @@ function photoUrl(p, size) { return `${API}/photos/${p.id}/${size}?${state.trip.
 const mapUrl = (pl) => pl.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([pl.name, pl.area].filter(Boolean).join(', '))}`;
 
 // Up to 4 thumbnails, then a "+N" tile. Each opens the viewer on the given list.
+// On a day page (mix) a phone sizes them by count so every row is full (Leigh picked "D · Mix", Dec 19):
+// 1 photo full width, 2 or 4 at half width, 5 as 2 then 3, 3 or 6+ in rows of 3 with +N on the sixth.
+// Desktop keeps 4 across with +N on the fourth.
 let viewerLists = [];
-function grid(photos, list = photos, max = 4) {
+function grid(photos, list = photos, max = 4, mix = false) {
   if (!photos.length) return '';
   const li = viewerLists.push(list) - 1;
+  const n = photos.length;
+  if (mix) {
+    const shown = photos.slice(0, 6);
+    const one = n === 1;
+    return `<div class="grid mix c${Math.min(n, 6)}">${shown.map((p, i) => {
+      const m4 = i === 3 && n > 4 ? `<span class="more m4" aria-hidden="true">+${n - 3}</span>` : '';
+      const m6 = i === 5 && n > 6 ? `<span class="more m6" aria-hidden="true">+${n - 5}</span>` : '';
+      return `<button type="button" data-view="${li}" data-i="${list.indexOf(p)}" aria-label="${esc(p.alt || 'Open photo')}">
+      <img src="${photoUrl(p, one ? 'large' : 'thumb')}" alt="${esc(p.alt || '')}" loading="lazy" draggable="false">${m4}${m6}</button>`;
+    }).join('')}</div>`;
+  }
   const shown = photos.slice(0, max);
   return `<div class="grid">${shown.map((p, i) => {
-    const more = i === max - 1 && photos.length > max ? photos.length - max + 1 : 0;
+    const more = i === max - 1 && n > max ? n - max + 1 : 0;
     return `<button type="button" data-view="${li}" data-i="${list.indexOf(p)}" aria-label="${esc(more ? `${more} more photos` : (p.alt || 'Open photo'))}">
       <img src="${photoUrl(p, 'thumb')}" alt="${esc(p.alt || '')}" loading="lazy" draggable="false">${more ? `<span class="more" aria-hidden="true">+${more}</span>` : ''}</button>`;
   }).join('')}</div>`;
 }
+const dayGrid = (photos, list) => grid(photos, list, 6, true);
 
 // ---------------------------------------------------------------- trip model
 
@@ -286,15 +301,15 @@ function visitBody(t, v, photos, list) {
     // A day trip's own photos (not taken at one stop) go above its stops, at the title's width, so they
     // don't read as part of the last stop (Leigh, Dec 18).
     const own = t.m.photosOf.get(v.id) || [];
-    if (own.length) parts.push(grid(own, list));
+    if (own.length) parts.push(dayGrid(own, list));
     // No stop numbers on the day, so stop photos line up with every other photo row (Leigh, Dec 18).
     parts.push(`<ol class="stops day-stops">${stops.map((s) => {
       const sp = t.m.photosOf.get(s.id) || [];
       const spl = s.place_key ? t.m.places.get(s.place_key) : null;
       const name = spl ? `<a href="${withK(`${t.base}/places/${spl.key}`)}">${esc(s.title)}</a>` : esc(s.title);
-      return `<li><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${grid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
+      return `<li><div><b>${name}</b>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}${dayGrid(sp, list)}${spl ? placeLinks(spl) : ''}</div></li>`;
     }).join('')}</ol>`);
-  } else if (photos.length) parts.push(grid(photos, list));
+  } else if (photos.length) parts.push(dayGrid(photos, list));
   if (pl && pl.kind !== 'daytrip') parts.push(placeLinks(pl));
   return parts.join('');
 }
@@ -318,7 +333,7 @@ function renderDay(t, date) {
   const body = entries.map((e) => {
     if (e.kind === 'moment') {
       return `<article class="entry moment"><div class="time">${clock(e.time)}</div><figure class="body" style="margin:0">
-        ${grid(e.photos, list)}${e.caption ? `<figcaption>${esc(e.caption)}</figcaption>` : ''}</figure></article>`;
+        ${dayGrid(e.photos, list)}${e.caption ? `<figcaption>${esc(e.caption)}</figcaption>` : ''}</figure></article>`;
     }
     const plain = !e.v.place_key && !e.photos.length && !(t.m.stopsOf.get(e.v.id) || []).length;
     return `<article class="entry${plain ? ' plain' : ''}"><div class="time">${clock(e.time)}</div>
@@ -755,43 +770,55 @@ function openViewer(list, i) {
     const pl = (v?.place_key && t.m.places.get(v.place_key)) || (parent?.place_key && t.m.places.get(parent.place_key));
     return [clock(photoTime(p)), v ? (pl && !v.parent_id ? pl.name : v.title) : null].filter(Boolean).join(' · ');
   };
+  // The photos sit side by side in a strip that scrolls sideways and snaps, so a swipe drags the photo under
+  // your finger like Photos does (Leigh, Dec 19: people tried to swipe and the old flick felt dead).
+  el.innerHTML = `<div class="v-top"><span class="v-count"></span>
+      <button type="button" class="v-close" aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="v-stage"><div class="v-track">${list.map((p) => `<div class="v-slide"><img alt="${esc(p.alt || '')}" draggable="false"></div>`).join('')}</div>
+      <button type="button" class="v-nav v-prev" aria-label="Previous photo">‹</button>
+      <button type="button" class="v-nav v-next" aria-label="Next photo">›</button></div>
+    <div class="v-cap" aria-live="polite"></div>`;
+  const track = el.querySelector('.v-track');
+  const imgs = [...track.querySelectorAll('img')];
   const draw = () => {
     const p = list[i];
-    el.innerHTML = `<div class="v-top"><span>${i + 1} of ${list.length}${p.taken ? ` · ${shortDate(p.taken.slice(0, 10))}` : ''}</span>
-      <button type="button" class="v-close" aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <div class="v-stage"><img src="${photoUrl(p, 'large')}" alt="${esc(p.alt || '')}" draggable="false">
-      ${i > 0 ? '<button type="button" class="v-nav v-prev" aria-label="Previous photo">‹</button>' : ''}
-      ${i < list.length - 1 ? '<button type="button" class="v-nav v-next" aria-label="Next photo">›</button>' : ''}</div>
-      <div class="v-cap"><div class="v-where">${esc(where(p))}</div>${p.caption || p.alt ? `<div class="v-text">${esc(p.caption || p.alt)}</div>` : ''}</div>`;
-    if (list[i + 1]) new Image().src = photoUrl(list[i + 1], 'large');
-    el.querySelector('.v-close').focus({ preventScroll: true });
+    for (let j = Math.max(0, i - 1); j <= Math.min(list.length - 1, i + 2); j++) if (!imgs[j].src) imgs[j].src = photoUrl(list[j], 'large');
+    el.querySelector('.v-count').textContent = `${i + 1} of ${list.length}${p.taken ? ` · ${shortDate(p.taken.slice(0, 10))}` : ''}`;
+    el.querySelector('.v-cap').innerHTML = `<div class="v-where">${esc(where(p))}</div>${p.caption || p.alt ? `<div class="v-text">${esc(p.caption || p.alt)}</div>` : ''}`;
+    el.querySelector('.v-prev').hidden = i === 0;
+    el.querySelector('.v-next').hidden = i === list.length - 1;
   };
-  const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) { i = n; draw(); } };
+  const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) track.scrollTo({ left: n * track.clientWidth, behavior: 'smooth' }); };
+  let tick = 0;
+  track.addEventListener('scroll', () => {
+    cancelAnimationFrame(tick);
+    tick = requestAnimationFrame(() => {
+      const n = Math.max(0, Math.min(list.length - 1, Math.round(track.scrollLeft / track.clientWidth)));
+      if (n !== i) { i = n; draw(); }
+    });
+  }, { passive: true });
+  const onResize = () => { track.scrollLeft = i * track.clientWidth; };
   const close = () => {
     el.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey);
-    window.removeEventListener('popstate', onPop);
+    window.removeEventListener('popstate', onPop); window.removeEventListener('resize', onResize);
     if (history.state?.viewer) history.back();
   };
   const onKey = (e) => {
     if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'Escape') close();
   };
-  const onPop = () => { history.replaceState(null, ''); el.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop); };
+  const onPop = () => { history.replaceState(null, ''); el.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); window.removeEventListener('popstate', onPop); window.removeEventListener('resize', onResize); };
   el.addEventListener('click', (e) => {
     if (e.target.closest('.v-close')) close();
     else if (e.target.closest('.v-prev')) go(-1);
     else if (e.target.closest('.v-next')) go(1);
   });
-  let x0 = null;
-  el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-  el.addEventListener('touchend', (e) => {
-    if (x0 == null) return;
-    const dx = e.changedTouches[0].clientX - x0; x0 = null;
-    if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
-  });
+  window.addEventListener('resize', onResize);
   document.addEventListener('keydown', onKey);
   history.pushState({ viewer: true }, '');
   window.addEventListener('popstate', onPop);
   draw();
+  onResize();
+  el.querySelector('.v-close').focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- events and routing
