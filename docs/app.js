@@ -788,9 +788,19 @@ function openViewer(list, i) {
     el.querySelector('.v-prev').hidden = i === 0;
     el.querySelector('.v-next').hidden = i === list.length - 1;
   };
-  const go = (d) => { const n = i + d; if (n >= 0 && n < list.length) track.scrollTo({ left: n * track.clientWidth, behavior: 'smooth' }); };
-  let tick = 0;
+  // A photo that failed to load (patchy signal) drops its src, so the next draw() near it asks again.
+  imgs.forEach((img) => img.addEventListener('error', () => img.removeAttribute('src')));
+  // i is the photo on screen; to is where the strip is heading, so quick presses add up while it still scrolls.
+  let to = i, tick = 0, rest = 0;
+  const go = (d) => {
+    const n = to + d;
+    if (n < 0 || n >= list.length) return;
+    to = n;
+    track.scrollTo({ left: n * track.clientWidth, behavior: 'smooth' });
+  };
   track.addEventListener('scroll', () => {
+    clearTimeout(rest);
+    rest = setTimeout(() => { to = i; }, 150); // at rest, wherever a swipe left it
     cancelAnimationFrame(tick);
     tick = requestAnimationFrame(() => {
       const n = Math.max(0, Math.min(list.length - 1, Math.round(track.scrollLeft / track.clientWidth)));
@@ -812,6 +822,17 @@ function openViewer(list, i) {
     else if (e.target.closest('.v-prev')) go(-1);
     else if (e.target.closest('.v-next')) go(1);
   });
+  // The strip scrolls by itself; a swipe across the top bar or caption moves one photo too.
+  for (const bar of el.querySelectorAll('.v-top, .v-cap')) {
+    let from = null;
+    bar.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+    bar.addEventListener('touchend', (e) => {
+      if (!from) return;
+      const dx = e.changedTouches[0].clientX - from.clientX, dy = e.changedTouches[0].clientY - from.clientY;
+      from = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
   window.addEventListener('resize', onResize);
   document.addEventListener('keydown', onKey);
   history.pushState({ viewer: true }, '');
