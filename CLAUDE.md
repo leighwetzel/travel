@@ -50,6 +50,9 @@ apps design system (white, xoleigh blue #2864B4 for links and selected states on
   cities only: a multi-day city opens its stay page of day cards, a one-day city opens straight to its itinerary
   (no inline expanding). On desktop the cities are the left column.
 - Day cards: one day per row on desktop, 6 thumbnails per row, no boxes, a thin line between days.
+- Day page photos on a phone (Leigh, Dec 19): time above the entry's name; 1 photo full width, 2 or 4 at half
+  width, 5 as 2 then 3, 3 or 6+ in rows of 3 with +N on the sixth. Desktop stays 4 across. The photo viewer swipes
+  as a scroll-snap strip.
 - A place's city is the city of the day it was visited, so day trips count under where we stayed.
 - Link to a city page only when that city has favorites (stay and country pages included).
 - Page tops: no › on day rows; arrows only on prev/next pagers. On a phone only the trip page shows the big trip
