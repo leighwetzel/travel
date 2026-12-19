@@ -17,7 +17,9 @@ const FAVORITES = 'Favorites'; // tab name, Leigh's pick (Dec 15, 2026)
 const OWNER_KEY = 'travel.ownerKey';
 const VIEWER = 'travel.viewer'; // { token, name } after a friend signs in
 const $app = document.getElementById('app');
-const state = { trip: null, tripId: null };
+const state = { trip: null, tripId: null, tripAt: 0 };
+// A trip is fetched again after this long, so a Home Screen app left open picks up publishes and new photos (Leigh, Dec 18).
+const TRIP_MAX_AGE = 2 * 60 * 1000;
 
 // ---------------------------------------------------------------- helpers
 
@@ -903,6 +905,10 @@ document.addEventListener('submit', async (e) => {
 });
 
 window.addEventListener('popstate', (e) => { if (!e.state?.viewer && !document.querySelector('.viewer')) route(); });
+// Back in the app after a while (a Home Screen app stays open for days): show the trip as it is now.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.trip && Date.now() - state.tripAt > TRIP_MAX_AGE && !document.querySelector('.viewer')) route();
+});
 
 // A city view: the same trip cut down to that city's days, and Favorites from those days.
 function scope(t, citySlug) {
@@ -932,7 +938,12 @@ async function route() {
     shell('<div class="wrap"><p class="loading">Loading…</p></div>');
     try {
       state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`));
+      state.tripAt = Date.now();
     } catch (err) { state.tripId = null; return err.status === 401 ? renderSignIn() : renderError(err); }
+  } else if (Date.now() - state.tripAt > TRIP_MAX_AGE) {
+    // Stale: fetch again without the Loading… screen; on a failure keep showing what we have.
+    try { state.trip = model(await api(`/trips/${encodeURIComponent(tripId)}`)); state.tripAt = Date.now(); } catch { /* offline: keep it */ }
+    if (state.tripId !== tripId) return; // the person moved on while it loaded
   }
   const city = parts[1] && parts[1] !== 'days' && parts[1] !== 'places' ? parts.splice(1, 1)[0] : null;
   const t = scope(state.trip, city);
